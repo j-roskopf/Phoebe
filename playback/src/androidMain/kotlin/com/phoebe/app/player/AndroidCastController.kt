@@ -87,6 +87,7 @@ private class AndroidCastController : CastController {
     private var appQueueSnapshot: AppQueueSnapshot? = null
     private var activeReceiverQueueWindow: ReceiverQueueWindow? = null
     private var preUnexpectedDisconnectState: CastState? = null
+    private var preUnexpectedDisconnectPendingHandoff: PendingCastHandoff? = null
     private var loadRequestId = 0L
     private var lastLoadReceiverQueueSize = 0
     private var mediaErrorRetryCount = 0
@@ -134,7 +135,9 @@ private class AndroidCastController : CastController {
             } else {
                 CastSessionDisconnectReason.StoppedExternally
             }
-            if (reconnectJob?.isActive == true && preUnexpectedDisconnectState != null) {
+            if (reconnectJob?.isActive == true &&
+                (preUnexpectedDisconnectState != null || preUnexpectedDisconnectPendingHandoff != null)
+            ) {
                 // Cast SDK's MediaRouter callback can fire onSessionEnded ahead of ours; upgrade
                 // that unexpected teardown now that MediaRouter confirmed an explicit stop.
                 disconnectState(intentionalReason)
@@ -451,6 +454,7 @@ private class AndroidCastController : CastController {
         stoppedSessionExternally = false
         sessionSuspended = false
         preUnexpectedDisconnectState = null
+        preUnexpectedDisconnectPendingHandoff = null
         ensurePlaybackServiceRunning()
         val client = session.remoteMediaClient
         client?.registerCallback(remoteMediaClientListener)
@@ -478,7 +482,7 @@ private class AndroidCastController : CastController {
     private fun disconnectState(reason: CastSessionDisconnectReason) {
         loadTimeoutJob?.cancel()
         loadTimeoutJob = null
-        val pending = pendingHandoff
+        val pending = pendingHandoff ?: preUnexpectedDisconnectPendingHandoff
         pendingHandoff = null
         expectedRemoteHandoff = null
         val previous = preUnexpectedDisconnectState ?: mutableState.value
@@ -491,6 +495,7 @@ private class AndroidCastController : CastController {
             reconnectJob?.cancel()
             reconnectJob = null
             preUnexpectedDisconnectState = null
+            preUnexpectedDisconnectPendingHandoff = null
             appQueueSnapshot = null
             activeReceiverQueueWindow = null
             if (restoreLocal) {
@@ -508,7 +513,9 @@ private class AndroidCastController : CastController {
                 // Stopped externally (e.g. system notification while app backgrounded): park the
                 // local player at the last known Cast track without blasting audio out of the phone.
                 suspendLocalPlayback()
-                if (previous.queue.isNotEmpty() && previous.currentIndex in previous.queue.indices) {
+                if (pending != null && pending.queue.isNotEmpty() && pending.index in pending.queue.indices) {
+                    audioPlayer?.suspendPlayback(pending.queue, pending.index, pending.positionMs)
+                } else if (previous.queue.isNotEmpty() && previous.currentIndex in previous.queue.indices) {
                     audioPlayer?.suspendPlayback(previous.queue, previous.currentIndex, previous.positionMs)
                 }
             }
@@ -533,6 +540,7 @@ private class AndroidCastController : CastController {
             return
         }
         preUnexpectedDisconnectState = previous.takeIf { it.isConnected && it.queue.isNotEmpty() }
+        preUnexpectedDisconnectPendingHandoff = pending
         suspendLocalPlayback()
         positionJob?.cancel()
         positionJob = null
@@ -849,6 +857,7 @@ private class AndroidCastController : CastController {
         positionJob?.cancel()
         positionJob = null
         preUnexpectedDisconnectState = null
+        preUnexpectedDisconnectPendingHandoff = null
         appQueueSnapshot = null
         activeReceiverQueueWindow = null
         mediaErrorRetryCount = 0
@@ -976,7 +985,9 @@ private class AndroidCastController : CastController {
             if (remoteMediaClient() != null) return@launch
             PhoebeLog.d(TAG) { "cast reconnect timed out; leaving local playback paused" }
             val lastCastState = preUnexpectedDisconnectState ?: mutableState.value
+            val lastPending = preUnexpectedDisconnectPendingHandoff
             preUnexpectedDisconnectState = null
+            preUnexpectedDisconnectPendingHandoff = null
             appQueueSnapshot = null
             activeReceiverQueueWindow = null
             if (lastCastState.queue.isNotEmpty() && lastCastState.currentIndex in lastCastState.queue.indices) {
@@ -984,6 +995,12 @@ private class AndroidCastController : CastController {
                     lastCastState.queue,
                     lastCastState.currentIndex,
                     lastCastState.positionMs,
+                )
+            } else if (lastPending != null && lastPending.queue.isNotEmpty() && lastPending.index in lastPending.queue.indices) {
+                audioPlayer?.suspendPlayback(
+                    lastPending.queue,
+                    lastPending.index,
+                    lastPending.positionMs,
                 )
             }
             mutableState.update {
