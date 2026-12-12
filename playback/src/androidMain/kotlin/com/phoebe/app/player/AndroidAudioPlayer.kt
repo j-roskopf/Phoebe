@@ -147,8 +147,9 @@ internal fun platformQueueWindowEndExclusive(
     startIndex: Int,
     queueSize: Int,
     repeatMode: RepeatMode,
+    crossfadeEnabled: Boolean = false,
 ): Int {
-    val windowSize = if (repeatMode == RepeatMode.One) 1 else AndroidPlatformQueueWindowSize
+    val windowSize = if (repeatMode == RepeatMode.One || crossfadeEnabled) 1 else AndroidPlatformQueueWindowSize
     return (startIndex + windowSize).coerceAtMost(queueSize)
 }
 
@@ -842,6 +843,7 @@ class AndroidAudioPlayer(
                     startIndex = currentIndex,
                     queueSize = queue.size,
                     repeatMode = state.value.repeat,
+                    crossfadeEnabled = isCrossfadeConfigured,
                 )
                 val windowTracks = queue.subList(currentIndex, windowEndExclusive)
                 val reconciled = reconcilePlatformQueueIncrementally(
@@ -1223,11 +1225,13 @@ class AndroidAudioPlayer(
         // Keep a bounded forward window in Media3. A queue selection still starts at the
         // requested track, but subsequent skips can seek to an already-installed item
         // instead of stopping the decoder and setting up a fresh stream request. Repeat
-        // One must stay single-item so Media3 cannot advance before the app restarts it.
+        // One and active crossfade stay single-item so Media3 cannot auto-advance before
+        // the app restarts or crossfades into the next track.
         val windowEndExclusive = platformQueueWindowEndExclusive(
             startIndex = windowStartIndex,
             queueSize = queue.size,
             repeatMode = state.value.repeat,
+            crossfadeEnabled = isCrossfadeConfigured,
         )
         val windowTracks = queue.subList(windowStartIndex, windowEndExclusive)
         expectControllerTarget(queueIds, platformIndex = 0, generation)
@@ -1869,7 +1873,7 @@ class AndroidAudioPlayer(
         const val FinePositionSyncIntervalMs = 250L
         const val FinePositionSyncWindowMs = 12_000L
         const val CrossfadeSteps = 24
-        const val CrossfadePrepareTimeoutMs = 5_000L
+        const val CrossfadePrepareTimeoutMs = 12_000L
         const val CrossfadeMinimumFadeMs = 500L
         const val CodecTeardownSettleMs = 64L
         const val CodecTeardownTimeoutMs = 200L
@@ -1912,7 +1916,9 @@ internal fun shouldAdoptPlatformPlayIntent(
     platformTrackId: String?,
     appTrackId: String?,
 ): Boolean {
-    return !appControllerMutationInProgress && platformTrackId == appTrackId
+    return !appControllerMutationInProgress &&
+        platformTrackId != null &&
+        platformTrackId == appTrackId
 }
 
 internal fun shouldCancelAndroidCrossfadeForControllerPause(

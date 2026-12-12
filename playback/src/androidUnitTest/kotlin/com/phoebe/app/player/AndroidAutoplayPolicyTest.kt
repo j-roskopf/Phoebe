@@ -138,7 +138,8 @@ class AndroidAutoplayPolicyTest {
             ),
         )
 
-        assertTrue(
+        // An idle/empty platform player must never clobber playWhenReady during a concurrent play() startup.
+        assertFalse(
             shouldAdoptPlatformPlayIntent(
                 appControllerMutationInProgress = false,
                 platformTrackId = null,

@@ -10,6 +10,7 @@ import com.phoebe.app.domain.StreamingPolicySettings
 import com.phoebe.app.domain.Track
 import com.phoebe.app.platform.PhoebeLog
 import com.phoebe.app.platform.currentTimeMs
+import kotlin.concurrent.Volatile
 import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,7 @@ abstract class SimpleAudioPlayer(
     private var playbackStartupJob: Job? = null
     private var preferUnityOutputVolume = false
     private var systemVolumeScale = 1f
+    @Volatile
     private var playGeneration = 0
     private var failoverGeneration = -1
     private var originRediscoveryGeneration = -1
@@ -86,6 +88,7 @@ abstract class SimpleAudioPlayer(
         get() = gaplessEnabled && crossfadeDurationMs == 0L
 
     /** When false, a superseded or user-paused load must not start audible playback. */
+    @Volatile
     protected var playWhenReady = false
         private set
 
@@ -155,7 +158,6 @@ abstract class SimpleAudioPlayer(
         clearCrossfadeRequestState()
         cancelGaplessPrepare()
         resetAudioAnalysis()
-        playWhenReady = true
         val generation = playGeneration
         stopProgressTicker()
         // Always silence current output before opening the next item. Skipping this for
@@ -185,6 +187,7 @@ abstract class SimpleAudioPlayer(
             durationMs = track?.durationMs ?: 0L,
             playbackErrorMessage = null,
         )
+        playWhenReady = true
         setOutputVolume(effectiveOutputVolume())
         if (track != null) {
             resetPlaybackUriFailover(generation)
