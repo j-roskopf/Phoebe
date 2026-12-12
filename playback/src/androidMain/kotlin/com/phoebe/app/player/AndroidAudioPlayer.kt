@@ -746,6 +746,7 @@ class AndroidAudioPlayer(
         }
         stopPositionSyncLoop()
         stopBufferingTimeout()
+        stopRetry()
         val current = state.value
         val positionMs = ownedPlayer?.currentPosition?.coerceAtLeast(0L)
             ?: AndroidPlaybackBridge.servicePlayer?.currentPosition?.coerceAtLeast(0L)

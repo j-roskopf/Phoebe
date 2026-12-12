@@ -3,6 +3,8 @@ package com.phoebe.app.player
 import android.content.Intent
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
+import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
@@ -17,6 +19,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.api.ResultCallback
 import com.phoebe.app.AndroidContextHolder
 import com.phoebe.app.domain.Track
+import com.phoebe.app.platform.PhoebeAppLifecycle
 import com.phoebe.app.platform.PhoebeLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +46,7 @@ private data class PendingCastHandoff(
     val positionMs: Long,
     val wasLocalPlaying: Boolean,
     val requestId: Long,
+    val createdAtMs: Long = SystemClock.elapsedRealtime(),
 )
 
 private data class CastLoadRequest(
@@ -77,15 +81,19 @@ private class AndroidCastController : CastController {
     private var reconnectJob: Job? = null
     private var audioPlayer: AudioPlayer? = null
     private var sessionListenerRegistered = false
+    private var mediaRouterCallbackRegistered = false
     private var pendingHandoff: PendingCastHandoff? = null
     private var expectedRemoteHandoff: PendingCastHandoff? = null
     private var appQueueSnapshot: AppQueueSnapshot? = null
     private var activeReceiverQueueWindow: ReceiverQueueWindow? = null
+    private var preUnexpectedDisconnectState: CastState? = null
     private var loadRequestId = 0L
     private var lastLoadReceiverQueueSize = 0
     private var mediaErrorRetryCount = 0
     private var mediaErrorTrackId: String? = null
     private var endingSessionIntentionally = false
+    private var stoppedSessionExternally = false
+    private var sessionSuspended = false
     private var lastLoggedRemoteState: String? = null
 
     private val mutableState = MutableStateFlow(
@@ -114,6 +122,32 @@ private class AndroidCastController : CastController {
         override fun onPreloadStatusUpdated() = Unit
     }
 
+    private val mediaRouterCallback = object : MediaRouter.Callback() {
+        override fun onRouteUnselected(router: MediaRouter, route: MediaRouter.RouteInfo, reason: Int) {
+            PhoebeLog.d(TAG) {
+                "route unselected name=${route.name} reason=$reason uiVisible=${PhoebeAppLifecycle.isUiVisible} suspended=$sessionSuspended"
+            }
+            if (reason != MediaRouter.UNSELECT_REASON_STOPPED) return
+            if (sessionSuspended) return
+            val intentionalReason = if (PhoebeAppLifecycle.isUiVisible) {
+                CastSessionDisconnectReason.UserRequested
+            } else {
+                CastSessionDisconnectReason.StoppedExternally
+            }
+            if (reconnectJob?.isActive == true && preUnexpectedDisconnectState != null) {
+                // Cast SDK's MediaRouter callback can fire onSessionEnded ahead of ours; upgrade
+                // that unexpected teardown now that MediaRouter confirmed an explicit stop.
+                disconnectState(intentionalReason)
+                return
+            }
+            if (intentionalReason == CastSessionDisconnectReason.UserRequested) {
+                endingSessionIntentionally = true
+            } else {
+                stoppedSessionExternally = true
+            }
+        }
+    }
+
     private val sessionListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarted(session: CastSession, sessionId: String) {
             PhoebeLog.d(TAG) { "session started id=$sessionId device=${session.castDevice?.friendlyName}" }
@@ -129,20 +163,33 @@ private class AndroidCastController : CastController {
             val reason = castSessionDisconnectReason(
                 endingSessionIntentionally = endingSessionIntentionally,
                 sessionEndError = error,
+                stoppedExternally = stoppedSessionExternally,
             )
             endingSessionIntentionally = false
+            stoppedSessionExternally = false
+            sessionSuspended = false
             PhoebeLog.d(TAG) { "session ended error=$error reason=$reason device=${session.castDevice?.friendlyName}" }
             disconnectState(reason)
         }
 
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             PhoebeLog.d(TAG) { "session suspended reason=$reason device=${session.castDevice?.friendlyName}" }
+            sessionSuspended = true
+            positionJob?.cancel()
+            positionJob = null
             suspendLocalPlayback()
-            mutableState.update { it.copy(isBuffering = true, message = "Chromecast connection interrupted...") }
+            mutableState.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = true,
+                    message = "Chromecast connection interrupted...",
+                )
+            }
         }
 
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
             PhoebeLog.d(TAG) { "session resume failed error=$error" }
+            sessionSuspended = false
             disconnectState(CastSessionDisconnectReason.Unexpected)
         }
 
@@ -157,12 +204,13 @@ private class AndroidCastController : CastController {
         }
 
         override fun onSessionEnding(session: CastSession) {
-            // Reached for any graceful teardown (our own disconnect() call, or the user tapping
-            // Disconnect/Stop casting in the system Cast dialog) — unexpected drops go straight to
-            // onSessionEnded with an error instead. Mark it intentional here so both paths restore
-            // local playback instead of showing a "Reconnecting..." message that's doomed to time out.
-            endingSessionIntentionally = true
-            PhoebeLog.d(TAG) { "session ending intentional=$endingSessionIntentionally" }
+            // Do NOT mark intentional here: Play Services / MediaRouter also invokes
+            // onSessionEnding on background Doze, route drops, and post-suspension teardowns
+            // where the speaker keeps playing. User intent is recorded only by disconnect() or
+            // MediaRouter.UNSELECT_REASON_STOPPED.
+            PhoebeLog.d(TAG) {
+                "session ending intentional=$endingSessionIntentionally stoppedExternally=$stoppedSessionExternally"
+            }
         }
 
         override fun onSessionResuming(session: CastSession, sessionId: String) {
@@ -400,6 +448,9 @@ private class AndroidCastController : CastController {
         reconnectJob?.cancel()
         reconnectJob = null
         endingSessionIntentionally = false
+        stoppedSessionExternally = false
+        sessionSuspended = false
+        preUnexpectedDisconnectState = null
         ensurePlaybackServiceRunning()
         val client = session.remoteMediaClient
         client?.registerCallback(remoteMediaClientListener)
@@ -430,25 +481,36 @@ private class AndroidCastController : CastController {
         val pending = pendingHandoff
         pendingHandoff = null
         expectedRemoteHandoff = null
-        val previous = mutableState.value
+        val previous = preUnexpectedDisconnectState ?: mutableState.value
+        val clearImmediately = shouldClearCastImmediatelyWithoutReconnect(reason)
         val restoreLocal = shouldRestoreLocalAfterCastSessionEnd(reason)
         PhoebeLog.d(TAG) {
-            "disconnectState reason=$reason restoreLocal=$restoreLocal pending=${pending != null} queue=${previous.queue.size} index=${previous.currentIndex} localPlaying=${audioPlayer?.state?.value?.isPlaying == true}"
+            "disconnectState reason=$reason clearImmediately=$clearImmediately restoreLocal=$restoreLocal pending=${pending != null} queue=${previous.queue.size} index=${previous.currentIndex} localPlaying=${audioPlayer?.state?.value?.isPlaying == true}"
         }
-        if (restoreLocal) {
+        if (clearImmediately) {
             reconnectJob?.cancel()
             reconnectJob = null
+            preUnexpectedDisconnectState = null
             appQueueSnapshot = null
             activeReceiverQueueWindow = null
-            if (pending != null) {
-                restoreLocalPlayback(pending)
-            }             else if (previous.isConnected && previous.queue.isNotEmpty() && previous.currentIndex in previous.queue.indices) {
-                restoreLocalPlayback(
-                    queue = previous.queue,
-                    index = previous.currentIndex,
-                    positionMs = previous.positionMs,
-                    shouldPlay = previous.isPlaying || pending?.wasLocalPlaying == true,
-                )
+            if (restoreLocal) {
+                if (pending != null) {
+                    restoreLocalPlayback(pending)
+                } else if (previous.isConnected && previous.queue.isNotEmpty() && previous.currentIndex in previous.queue.indices) {
+                    restoreLocalPlayback(
+                        queue = previous.queue,
+                        index = previous.currentIndex,
+                        positionMs = previous.positionMs,
+                        shouldPlay = previous.isPlaying,
+                    )
+                }
+            } else {
+                // Stopped externally (e.g. system notification while app backgrounded): park the
+                // local player at the last known Cast track without blasting audio out of the phone.
+                suspendLocalPlayback()
+                if (previous.queue.isNotEmpty() && previous.currentIndex in previous.queue.indices) {
+                    audioPlayer?.suspendPlayback(previous.queue, previous.currentIndex, previous.positionMs)
+                }
             }
             positionJob?.cancel()
             positionJob = null
@@ -470,6 +532,7 @@ private class AndroidCastController : CastController {
             AndroidPlaybackBridge.onCastMediaSessionState?.invoke(null)
             return
         }
+        preUnexpectedDisconnectState = previous.takeIf { it.isConnected && it.queue.isNotEmpty() }
         suspendLocalPlayback()
         positionJob?.cancel()
         positionJob = null
@@ -484,6 +547,7 @@ private class AndroidCastController : CastController {
     }
 
     private fun syncRemotePlayback() {
+        if (sessionSuspended) return
         val client = remoteMediaClient() ?: return
         val previous = mutableState.value
         val isPlaying = client.isPlaying
@@ -520,26 +584,77 @@ private class AndroidCastController : CastController {
         val currentQueueItem = remoteQueueIndex?.let { queueItems.getOrNull(it) }
         val expectedHandoff = pendingHandoff ?: expectedRemoteHandoff
         if (expectedHandoff != null) {
-            if (!remotePlaybackMatches(expectedHandoff, remoteTrack, remoteCastUrl, currentQueueItem)) return
-            if (expectedRemoteHandoff?.requestId == expectedHandoff.requestId) {
-                expectedRemoteHandoff = null
+            val remoteMatchesExpected = remotePlaybackMatches(
+                expectedHandoff,
+                remoteTrack,
+                remoteCastUrl,
+                currentQueueItem,
+            )
+            val remoteMatchesLaterTrackInWindow = remoteTrack != null &&
+                receiverWindow != null &&
+                receiverWindow.tracks.indexOfFirst { expected ->
+                    expected.matchesCastMedia(remoteTrack, remoteCastUrl)
+                }.let { windowIndex ->
+                    windowIndex >= 0 && receiverWindow.startIndex + windowIndex > expectedHandoff.index
+                }
+            val elapsedMs = (SystemClock.elapsedRealtime() - expectedHandoff.createdAtMs).coerceAtLeast(0L)
+            when (
+                decideCastHandoffSyncAction(
+                    hasPendingLoad = pendingHandoff != null,
+                    hasExpectedHandoff = expectedRemoteHandoff != null,
+                    remoteMatchesExpected = remoteMatchesExpected,
+                    elapsedSinceHandoffMs = elapsedMs,
+                    remoteMatchesLaterTrackInWindow = remoteMatchesLaterTrackInWindow,
+                )
+            ) {
+                CastHandoffSyncDecision.WaitForExpectedTrack -> return
+                CastHandoffSyncDecision.ClearExpectedAndProceed -> {
+                    if (expectedRemoteHandoff?.requestId == expectedHandoff.requestId) {
+                        expectedRemoteHandoff = null
+                    }
+                }
+                CastHandoffSyncDecision.Proceed -> Unit
             }
         }
+        val playerState = status?.playerState ?: CAST_PLAYER_STATE_UNKNOWN
+        val idleReason = status?.idleReason ?: CAST_IDLE_REASON_NONE
+        val hasMoreAppQueueItems = knownQueue.isNotEmpty() && rememberedIndex in 0 until knownQueue.lastIndex
         if (shouldClearEmptyCastState(
                 hasRemoteStatus = status != null,
                 hasRemoteMedia = receiverHasMedia,
                 isCastConnected = previous.isConnected,
                 hasPendingHandoff = pendingHandoff != null || expectedRemoteHandoff != null,
+                hasMoreAppQueueItems = hasMoreAppQueueItems,
+                idleReason = idleReason,
             )
         ) {
             deactivateEmptyReceiver()
             return
         }
         if (!receiverHasMedia) {
-            // A session that just connected answers with no status at all. Falling through would
-            // read that silence as "the remembered queue, at index 0" and stamp it into
-            // appQueueSnapshot — which is then what the handoff below casts, instead of the song
-            // that is actually playing.
+            // The Default Media Receiver clears mediaInfo/queueItems when the last track in a
+            // bounded receiver window finishes (or errors). Advance to the next app window instead
+            // of returning silently or dropping Cast.
+            if (status != null &&
+                knownQueue.isNotEmpty() &&
+                rememberedIndex in knownQueue.indices &&
+                (idleReason == CAST_IDLE_REASON_FINISHED || idleReason == CAST_IDLE_REASON_ERROR)
+            ) {
+                handleCastIdleDecision(
+                    queue = knownQueue,
+                    currentIndex = rememberedIndex,
+                    playerState = playerState,
+                    idleReason = idleReason,
+                    queueItems = queueItems,
+                    client = client,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                )
+            }
+            // Otherwise, a session that just connected answered with no status at all. Falling
+            // through would read that silence as "the remembered queue, at index 0" and stamp it
+            // into appQueueSnapshot — which is then what the handoff below casts, instead of the
+            // song that is actually playing.
             return
         }
         val currentQueueItemWindowIndex = remoteQueueIndex?.takeIf { receiverIndex ->
@@ -552,9 +667,15 @@ private class AndroidCastController : CastController {
                 expected.matchesCastMedia(track, remoteCastUrl)
             }?.takeIf { receiverIndex -> receiverIndex >= 0 }
         }
-        val knownQueueTrackIndex = (currentQueueItemWindowIndex ?: remoteMediaWindowIndex)
+        val windowTrackIndex = (currentQueueItemWindowIndex ?: remoteMediaWindowIndex)
             ?.let { receiverIndex -> receiverWindow?.startIndex?.plus(receiverIndex) }
             ?.takeIf { it in knownQueue.indices }
+        val fallbackKnownQueueIndex = if (windowTrackIndex == null && receiverWindow == null && remoteTrack != null && knownQueue.isNotEmpty()) {
+            findTrackIndexNear(knownQueue, rememberedIndex, remoteTrack, remoteCastUrl)
+        } else {
+            null
+        }
+        val knownQueueTrackIndex = windowTrackIndex ?: fallbackKnownQueueIndex
         val remoteQueueMatchesWindow = receiverWindow != null &&
             queueItems.isNotEmpty() &&
             queueItems.indices.all { receiverIndex ->
@@ -588,63 +709,18 @@ private class AndroidCastController : CastController {
         } else if (remoteQueue.isNotEmpty() || remoteTrack != null) {
             appQueueSnapshot = null
         }
-        val playerState = status?.playerState ?: CAST_PLAYER_STATE_UNKNOWN
-        val idleReason = status?.idleReason ?: CAST_IDLE_REASON_NONE
-        val currentTrackId = queue.getOrNull(currentIndex)?.id
-        mediaErrorRetryCount = mediaErrorRetryCountFor(
-            currentTrackId = currentTrackId,
-            previousTrackId = mediaErrorTrackId,
-            previousCount = mediaErrorRetryCount,
-        )
-        mediaErrorTrackId = currentTrackId
-        val idleDecision = decideCastIdleAction(
-            playerState = playerState,
-            idleReason = idleReason,
-            hasPendingHandoff = pendingHandoff != null,
-            currentIndex = currentIndex,
-            lastAppIndex = queue.lastIndex,
-            nextItemAlreadyOnReceiver = receiverQueueItemForAppIndex(queue, currentIndex + 1, queueItems) != null,
-            currentErrorRetryCount = mediaErrorRetryCount,
-        )
-        val remoteState = "player=${castPlayerStateName(playerState)} idle=${castIdleReasonName(idleReason)} index=$currentIndex playing=$isPlaying buffering=$isBuffering localPlaying=${audioPlayer?.state?.value?.isPlaying == true} servicePlaying=${AndroidPlaybackBridge.isServicePlaybackActive()} decision=$idleDecision"
-        if (remoteState != lastLoggedRemoteState) {
-            lastLoggedRemoteState = remoteState
-            PhoebeLog.d(TAG) { "remote $remoteState" }
-        }
-        if (playerState == CAST_PLAYER_STATE_PLAYING &&
-            client.approximateStreamPosition > 2_000L
+        if (handleCastIdleDecision(
+                queue = queue,
+                currentIndex = currentIndex,
+                playerState = playerState,
+                idleReason = idleReason,
+                queueItems = queueItems,
+                client = client,
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+            )
         ) {
-            mediaErrorRetryCount = 0
-        }
-        when (idleDecision) {
-            CastIdleDecision.Ignore -> Unit
-            CastIdleDecision.AdvanceReceiverQueue -> {
-                if (jumpToReceiverAppIndex(queue, currentIndex + 1, queueItems)) {
-                    rememberAppQueue(queue, currentIndex + 1)
-                    return
-                }
-                loadQueueInternal(queue, currentIndex + 1)
-                return
-            }
-            is CastIdleDecision.LoadNextWindow -> {
-                loadQueueInternal(queue, idleDecision.startIndex)
-                return
-            }
-            CastIdleDecision.RetryCurrent -> {
-                mediaErrorRetryCount++
-                val retryIndex = currentIndex.takeIf { it in queue.indices } ?: return
-                PhoebeLog.d(TAG) { "retrying failed cast item index=$retryIndex attempt=$mediaErrorRetryCount" }
-                loadQueueInternal(queue, retryIndex, maxReceiverItems = 1)
-                return
-            }
-            is CastIdleDecision.SkipFailedTrack -> {
-                PhoebeLog.d(TAG) {
-                    "skipping failed cast item index=$currentIndex next=${idleDecision.nextIndex} title=${queue.getOrNull(currentIndex)?.title}"
-                }
-                mediaErrorRetryCount = 0
-                loadQueueInternal(queue, idleDecision.nextIndex)
-                return
-            }
+            return
         }
         val positionMs = client.approximateStreamPosition.coerceAtLeast(0L)
         val durationMs = client.streamDuration.coerceAtLeast(0L).takeIf { duration -> duration > 0L }
@@ -676,6 +752,91 @@ private class AndroidCastController : CastController {
         }
     }
 
+    private fun handleCastIdleDecision(
+        queue: List<Track>,
+        currentIndex: Int,
+        playerState: Int,
+        idleReason: Int,
+        queueItems: List<MediaQueueItem>,
+        client: RemoteMediaClient,
+        isPlaying: Boolean,
+        isBuffering: Boolean,
+    ): Boolean {
+        val currentTrackId = queue.getOrNull(currentIndex)?.id
+        mediaErrorRetryCount = mediaErrorRetryCountFor(
+            currentTrackId = currentTrackId,
+            previousTrackId = mediaErrorTrackId,
+            previousCount = mediaErrorRetryCount,
+        )
+        mediaErrorTrackId = currentTrackId
+        val idleDecision = decideCastIdleAction(
+            playerState = playerState,
+            idleReason = idleReason,
+            hasPendingHandoff = pendingHandoff != null,
+            currentIndex = currentIndex,
+            lastAppIndex = queue.lastIndex,
+            nextItemAlreadyOnReceiver = receiverQueueItemForAppIndex(queue, currentIndex + 1, queueItems) != null,
+            currentErrorRetryCount = mediaErrorRetryCount,
+        )
+        val remoteState = "player=${castPlayerStateName(playerState)} idle=${castIdleReasonName(idleReason)} index=$currentIndex playing=$isPlaying buffering=$isBuffering localPlaying=${audioPlayer?.state?.value?.isPlaying == true} servicePlaying=${AndroidPlaybackBridge.isServicePlaybackActive()} decision=$idleDecision"
+        if (remoteState != lastLoggedRemoteState) {
+            lastLoggedRemoteState = remoteState
+            PhoebeLog.d(TAG) { "remote $remoteState" }
+        }
+        if (playerState == CAST_PLAYER_STATE_PLAYING &&
+            client.approximateStreamPosition > 2_000L
+        ) {
+            mediaErrorRetryCount = 0
+        }
+        return when (idleDecision) {
+            CastIdleDecision.Ignore -> false
+            CastIdleDecision.AdvanceReceiverQueue -> {
+                if (jumpToReceiverAppIndex(queue, currentIndex + 1, queueItems)) {
+                    rememberAppQueue(queue, currentIndex + 1)
+                    true
+                } else {
+                    loadQueueInternal(queue, currentIndex + 1)
+                    true
+                }
+            }
+            is CastIdleDecision.LoadNextWindow -> {
+                loadQueueInternal(queue, idleDecision.startIndex)
+                true
+            }
+            CastIdleDecision.RetryCurrent -> {
+                mediaErrorRetryCount++
+                val retryIndex = currentIndex.takeIf { it in queue.indices } ?: return true
+                PhoebeLog.d(TAG) { "retrying failed cast item index=$retryIndex attempt=$mediaErrorRetryCount" }
+                loadQueueInternal(queue, retryIndex, maxReceiverItems = 1)
+                true
+            }
+            is CastIdleDecision.SkipFailedTrack -> {
+                PhoebeLog.d(TAG) {
+                    "skipping failed cast item index=$currentIndex next=${idleDecision.nextIndex} title=${queue.getOrNull(currentIndex)?.title}"
+                }
+                mediaErrorRetryCount = 0
+                loadQueueInternal(queue, idleDecision.nextIndex)
+                true
+            }
+        }
+    }
+
+    private fun findTrackIndexNear(
+        queue: List<Track>,
+        anchorIndex: Int,
+        remoteTrack: Track,
+        remoteCastUrl: String?,
+    ): Int? {
+        val start = anchorIndex.coerceIn(queue.indices)
+        for (index in start until queue.size) {
+            if (queue[index].matchesCastMedia(remoteTrack, remoteCastUrl)) return index
+        }
+        for (index in 0 until start) {
+            if (queue[index].matchesCastMedia(remoteTrack, remoteCastUrl)) return index
+        }
+        return null
+    }
+
     private fun deviceQueueExtension(rememberedQueue: List<Track>, rememberedIndex: Int): List<Track> {
         val localQueue = audioPlayer?.state?.value?.queue ?: return rememberedQueue
         val anchor = rememberedQueue.getOrNull(rememberedIndex) ?: return rememberedQueue
@@ -687,6 +848,7 @@ private class AndroidCastController : CastController {
     private fun deactivateEmptyReceiver() {
         positionJob?.cancel()
         positionJob = null
+        preUnexpectedDisconnectState = null
         appQueueSnapshot = null
         activeReceiverQueueWindow = null
         mediaErrorRetryCount = 0
@@ -745,6 +907,16 @@ private class AndroidCastController : CastController {
                 PhoebeLog.d(TAG) { "cast session listener not registered: CastContext unavailable (${error::class.simpleName}: ${error.message})" }
             }
             .getOrNull() ?: return
+        if (!mediaRouterCallbackRegistered) {
+            runCatching {
+                context.mergedSelector?.let { selector ->
+                    MediaRouter.getInstance(appContext).addCallback(selector, mediaRouterCallback, 0)
+                    mediaRouterCallbackRegistered = true
+                }
+            }.onFailure { error ->
+                PhoebeLog.d(TAG) { "media router callback not registered: ${error::class.simpleName}: ${error.message}" }
+            }
+        }
         context.sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
         PhoebeLog.d(TAG) { "cast session listener registered existingSession=${context.sessionManager.currentCastSession != null}" }
         sessionListenerRegistered = true
@@ -787,12 +959,13 @@ private class AndroidCastController : CastController {
         PhoebeLog.d(TAG) {
             "restoring local playback index=$index positionMs=$positionMs shouldPlay=$shouldPlay id=${queue.getOrNull(index)?.id}"
         }
+        if (!shouldPlay) {
+            localPlayer.suspendPlayback(queue, index, positionMs)
+            return
+        }
         localPlayer.play(queue, index)
         if (positionMs > 0L) {
             localPlayer.seekTo(positionMs)
-        }
-        if (!shouldPlay && (localPlayer.state.value.isPlaying || localPlayer.state.value.isBuffering)) {
-            localPlayer.togglePlayPause()
         }
     }
 
@@ -802,10 +975,21 @@ private class AndroidCastController : CastController {
             delay(CAST_UNEXPECTED_DISCONNECT_RECONNECT_MS)
             if (remoteMediaClient() != null) return@launch
             PhoebeLog.d(TAG) { "cast reconnect timed out; leaving local playback paused" }
+            val lastCastState = preUnexpectedDisconnectState ?: mutableState.value
+            preUnexpectedDisconnectState = null
             appQueueSnapshot = null
+            activeReceiverQueueWindow = null
+            if (lastCastState.queue.isNotEmpty() && lastCastState.currentIndex in lastCastState.queue.indices) {
+                audioPlayer?.suspendPlayback(
+                    lastCastState.queue,
+                    lastCastState.currentIndex,
+                    lastCastState.positionMs,
+                )
+            }
             mutableState.update {
                 it.copy(
                     isConnected = false,
+                    deviceName = null,
                     queue = emptyList(),
                     currentIndex = -1,
                     isPlaying = false,
@@ -924,7 +1108,11 @@ private class AndroidCastController : CastController {
     }
 
     private fun ensurePlaybackServiceRunning() {
-        appContext.startService(Intent(appContext, PlaybackService::class.java))
+        runCatching {
+            appContext.startService(Intent(appContext, PlaybackService::class.java))
+        }.onFailure { error ->
+            PhoebeLog.d(TAG) { "couldn't start PlaybackService: ${error::class.simpleName}: ${error.message}" }
+        }
     }
 
     private fun castCurrentLocalQueueIfPossible() {
