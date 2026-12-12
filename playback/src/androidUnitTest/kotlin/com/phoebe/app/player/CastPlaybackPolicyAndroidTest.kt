@@ -1,12 +1,16 @@
 package com.phoebe.app.player
 
 import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.cast.MediaStatus
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -27,5 +31,16 @@ class CastPlaybackPolicyAndroidTest {
         assertEquals(MediaStatus.IDLE_REASON_CANCELED, CAST_IDLE_REASON_CANCELED)
         assertEquals(MediaStatus.IDLE_REASON_INTERRUPTED, CAST_IDLE_REASON_INTERRUPTED)
         assertEquals(MediaStatus.IDLE_REASON_ERROR, CAST_IDLE_REASON_ERROR)
+    }
+
+    @Test
+    fun castOptionsDisableCompetingSdkMediaSessionAndNotification() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val options = PhoebeCastOptionsProvider().getCastOptions(context)
+        val mediaOptions = options.castMediaOptions
+
+        assertTrue(options.stopReceiverApplicationWhenEndingSession)
+        assertFalse(mediaOptions.mediaSessionEnabled)
+        assertNull(mediaOptions.notificationOptions)
     }
 }

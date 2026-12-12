@@ -19,6 +19,12 @@ class AndroidPlaybackDiagnosticsTest {
     }
 
     @Test
+    fun platformQueueWindowStaysSingleItemWhenCrossfadeIsEnabled() {
+        assertEquals(1, platformQueueWindowEndExclusive(0, 50, RepeatMode.Off, crossfadeEnabled = true))
+        assertEquals(43, platformQueueWindowEndExclusive(42, 50, RepeatMode.All, crossfadeEnabled = true))
+    }
+
+    @Test
     fun media3LoadControlUsesRelaxedProfileForForegroundUnmeteredPlayback() {
         val profile = PhoebeLoadControlConfig.profileFor(
             engine = PlaybackEnginePath.Media3,

@@ -12,6 +12,7 @@ const val CAST_LOAD_MESSAGE_BYTE_BUDGET = 56 * 1024
 const val CAST_MAX_RECEIVER_QUEUE_ITEMS = 80
 const val CAST_MEDIA_ERROR_MAX_RETRIES = 2
 const val CAST_UNEXPECTED_DISCONNECT_RECONNECT_MS = 15_000L
+const val CAST_EXPECTED_HANDOFF_GRACE_MS = 10_000L
 
 /** [com.google.android.gms.cast.MediaStatus] player states, mirrored for common tests. */
 const val CAST_PLAYER_STATE_UNKNOWN = 0
@@ -28,31 +29,78 @@ const val CAST_IDLE_REASON_INTERRUPTED = 3
 const val CAST_IDLE_REASON_ERROR = 4
 
 enum class CastSessionDisconnectReason {
+    /** User explicitly disconnected inside Phoebe while the app UI was visible. */
     UserRequested,
+    /** User explicitly stopped casting externally (e.g. system notification while app backgrounded). */
+    StoppedExternally,
+    /** Session dropped unexpectedly (Doze/Wi-Fi/MediaRouter teardown); the speaker may still be playing. */
     Unexpected,
 }
 
-/** Google Cast reports [CAST_SESSION_END_SUCCESS] for normal app/user teardown. */
+/** Google Cast reports [CAST_SESSION_END_SUCCESS] for graceful/clean session teardown. */
 const val CAST_SESSION_END_SUCCESS = 0
 
+/**
+ * Classify why a Cast session ended.
+ *
+ * Google Cast frequently reports `onSessionEnding` and `onSessionEnded(error = 0)` on background
+ * Doze, MediaRouter route loss, or post-suspension teardowns where the receiver was NOT stopped
+ * and keeps playing. Never treat `error == 0` alone as user intent — require an explicit in-app
+ * `disconnect()` or a confirmed `MediaRouter.UNSELECT_REASON_STOPPED`.
+ */
 fun castSessionDisconnectReason(
     endingSessionIntentionally: Boolean,
-    sessionEndError: Int,
+    sessionEndError: Int = CAST_SESSION_END_SUCCESS,
+    stoppedExternally: Boolean = false,
 ): CastSessionDisconnectReason = when {
     endingSessionIntentionally -> CastSessionDisconnectReason.UserRequested
-    sessionEndError == CAST_SESSION_END_SUCCESS -> CastSessionDisconnectReason.UserRequested
+    stoppedExternally -> CastSessionDisconnectReason.StoppedExternally
     else -> CastSessionDisconnectReason.Unexpected
 }
 
 fun shouldRestoreLocalAfterCastSessionEnd(reason: CastSessionDisconnectReason): Boolean =
     reason == CastSessionDisconnectReason.UserRequested
 
+fun shouldClearCastImmediatelyWithoutReconnect(reason: CastSessionDisconnectReason): Boolean =
+    reason != CastSessionDisconnectReason.Unexpected
+
 fun shouldClearEmptyCastState(
     hasRemoteStatus: Boolean,
     hasRemoteMedia: Boolean,
     isCastConnected: Boolean,
     hasPendingHandoff: Boolean,
-): Boolean = hasRemoteStatus && !hasRemoteMedia && isCastConnected && !hasPendingHandoff
+    hasMoreAppQueueItems: Boolean = false,
+    idleReason: Int = CAST_IDLE_REASON_NONE,
+): Boolean {
+    if (!hasRemoteStatus || hasRemoteMedia || !isCastConnected || hasPendingHandoff) return false
+    if (hasMoreAppQueueItems && (idleReason == CAST_IDLE_REASON_FINISHED || idleReason == CAST_IDLE_REASON_ERROR)) {
+        return false
+    }
+    return true
+}
+
+enum class CastHandoffSyncDecision {
+    Proceed,
+    WaitForExpectedTrack,
+    ClearExpectedAndProceed,
+}
+
+fun decideCastHandoffSyncAction(
+    hasPendingLoad: Boolean,
+    hasExpectedHandoff: Boolean,
+    remoteMatchesExpected: Boolean,
+    elapsedSinceHandoffMs: Long,
+    remoteMatchesLaterTrackInWindow: Boolean = false,
+    graceMs: Long = CAST_EXPECTED_HANDOFF_GRACE_MS,
+): CastHandoffSyncDecision {
+    if (!hasPendingLoad && !hasExpectedHandoff) return CastHandoffSyncDecision.Proceed
+    if (remoteMatchesExpected) return CastHandoffSyncDecision.ClearExpectedAndProceed
+    if (hasPendingLoad) return CastHandoffSyncDecision.WaitForExpectedTrack
+    if (remoteMatchesLaterTrackInWindow || elapsedSinceHandoffMs >= graceMs) {
+        return CastHandoffSyncDecision.ClearExpectedAndProceed
+    }
+    return CastHandoffSyncDecision.WaitForExpectedTrack
+}
 
 enum class CastLoadFailureAction {
     RetrySmallerQueue,

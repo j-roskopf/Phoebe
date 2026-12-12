@@ -154,8 +154,8 @@ class RealAudioPlaybackInstrumentedTest {
         try {
             val firstFile = copyAssetFixture("wikimedia-example.mp3")
             val secondFile = copyAssetFixture("wikimedia-example.mp3")
-            val first = fixtureTrack(firstFile, durationMs = 10_000, id = "first-mp3")
-            val second = fixtureTrack(secondFile, durationMs = 10_000, id = "second-mp3")
+            val first = fixtureTrack(firstFile, durationMs = 6_165, id = "first-mp3")
+            val second = fixtureTrack(secondFile, durationMs = 6_165, id = "second-mp3")
 
             player.setCrossfadeDurationMs(4_000)
             player.play(listOf(first, second), 0)
@@ -173,7 +173,9 @@ class RealAudioPlaybackInstrumentedTest {
                         player.state.value.currentTrack?.id == second.id &&
                         diagnostics.hasCommitted(PlaybackEnginePath.Media3Crossfade, second.id)
                 },
-                "Expected crossfade to commit to ${second.id}",
+                "Expected crossfade to commit to ${second.id}; state=${player.state.value} " +
+                    "engines=${diagnostics.recordedEngines()} committed=${diagnostics.recordedCommitted()} " +
+                    "volumes=${diagnostics.volumeSteps(PlaybackEnginePath.Media3Crossfade).size}",
             )
 
             val volumes = diagnostics.volumeSteps(PlaybackEnginePath.Media3Crossfade)
@@ -505,6 +507,11 @@ class RealAudioPlaybackInstrumentedTest {
         }
 
         fun hasEngine(engine: PlaybackEnginePath): Boolean = engine in engines
+
+        fun recordedEngines(): List<PlaybackEnginePath> = synchronized(engines) { engines.toList() }
+
+        fun recordedCommitted(): List<Pair<PlaybackEnginePath, String>> =
+            synchronized(committed) { committed.toList() }
 
         fun hasEnergy(engine: PlaybackEnginePath): Boolean = (energyByEngine[engine] ?: 0.0) > 0.000001
 

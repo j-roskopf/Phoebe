@@ -2965,7 +2965,9 @@ class AppState(
         val networkChanged = lastRebasedPlaybackOrigin != null && network != lastRebasedPlaybackNetwork
         lastRebasedPlaybackOrigin = origin
         lastRebasedPlaybackNetwork = network
-        dependencies.audioPlayer.rebasePlaybackOrigins(origin, networkChanged = networkChanged)
+        if (!dependencies.castController.state.value.isConnected) {
+            dependencies.audioPlayer.rebasePlaybackOrigins(origin, networkChanged = networkChanged)
+        }
         scope.launch {
             runCatching { dependencies.sessionRepository.adoptProbedServerOrigin(origin) }
         }

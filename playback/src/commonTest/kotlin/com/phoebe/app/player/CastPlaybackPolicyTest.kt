@@ -77,15 +77,22 @@ class CastPlaybackPolicyTest {
     }
 
     @Test
-    fun unexpectedSessionEndDoesNotRestoreLocalPlayback() {
+    fun unexpectedAndExternalSessionEndsDoNotAutoPlayLocalPlayback() {
         assertFalse(shouldRestoreLocalAfterCastSessionEnd(CastSessionDisconnectReason.Unexpected))
+        assertFalse(shouldRestoreLocalAfterCastSessionEnd(CastSessionDisconnectReason.StoppedExternally))
         assertTrue(shouldRestoreLocalAfterCastSessionEnd(CastSessionDisconnectReason.UserRequested))
+
+        assertFalse(shouldClearCastImmediatelyWithoutReconnect(CastSessionDisconnectReason.Unexpected))
+        assertTrue(shouldClearCastImmediatelyWithoutReconnect(CastSessionDisconnectReason.StoppedExternally))
+        assertTrue(shouldClearCastImmediatelyWithoutReconnect(CastSessionDisconnectReason.UserRequested))
     }
 
     @Test
-    fun normalCastSessionEndIsTreatedAsUserDisconnect() {
+    fun sessionEndErrorZeroWithoutExplicitStopIsTreatedAsUnexpected() {
+        // Play Services / MediaRouter often reports error=0 on Doze, Wi-Fi, or route teardowns
+        // where the receiver keeps playing. Never treat error=0 alone as a user disconnect.
         assertEquals(
-            CastSessionDisconnectReason.UserRequested,
+            CastSessionDisconnectReason.Unexpected,
             castSessionDisconnectReason(
                 endingSessionIntentionally = false,
                 sessionEndError = CAST_SESSION_END_SUCCESS,
@@ -99,10 +106,115 @@ class CastPlaybackPolicyTest {
             ),
         )
         assertEquals(
+            CastSessionDisconnectReason.StoppedExternally,
+            castSessionDisconnectReason(
+                endingSessionIntentionally = false,
+                sessionEndError = CAST_SESSION_END_SUCCESS,
+                stoppedExternally = true,
+            ),
+        )
+        assertEquals(
             CastSessionDisconnectReason.Unexpected,
             castSessionDisconnectReason(
                 endingSessionIntentionally = false,
                 sessionEndError = 42,
+            ),
+        )
+    }
+
+    @Test
+    fun expectedHandoffDoesNotDeadlockWhenReceiverAdvancesPastIt() {
+        assertEquals(
+            CastHandoffSyncDecision.WaitForExpectedTrack,
+            decideCastHandoffSyncAction(
+                hasPendingLoad = true,
+                hasExpectedHandoff = true,
+                remoteMatchesExpected = false,
+                elapsedSinceHandoffMs = CAST_EXPECTED_HANDOFF_GRACE_MS + 5_000L,
+                remoteMatchesLaterTrackInWindow = true,
+            ),
+        )
+        assertEquals(
+            CastHandoffSyncDecision.WaitForExpectedTrack,
+            decideCastHandoffSyncAction(
+                hasPendingLoad = false,
+                hasExpectedHandoff = true,
+                remoteMatchesExpected = false,
+                elapsedSinceHandoffMs = 2_000L,
+                remoteMatchesLaterTrackInWindow = false,
+            ),
+        )
+        assertEquals(
+            CastHandoffSyncDecision.ClearExpectedAndProceed,
+            decideCastHandoffSyncAction(
+                hasPendingLoad = false,
+                hasExpectedHandoff = true,
+                remoteMatchesExpected = false,
+                elapsedSinceHandoffMs = 2_000L,
+                remoteMatchesLaterTrackInWindow = true,
+            ),
+        )
+        assertEquals(
+            CastHandoffSyncDecision.ClearExpectedAndProceed,
+            decideCastHandoffSyncAction(
+                hasPendingLoad = false,
+                hasExpectedHandoff = true,
+                remoteMatchesExpected = false,
+                elapsedSinceHandoffMs = CAST_EXPECTED_HANDOFF_GRACE_MS,
+                remoteMatchesLaterTrackInWindow = false,
+            ),
+        )
+        assertEquals(
+            CastHandoffSyncDecision.ClearExpectedAndProceed,
+            decideCastHandoffSyncAction(
+                hasPendingLoad = true,
+                hasExpectedHandoff = true,
+                remoteMatchesExpected = true,
+                elapsedSinceHandoffMs = 100L,
+            ),
+        )
+    }
+
+    @Test
+    fun emptyStatusAtEndOfReceiverWindowDoesNotClearCastStateWhenMoreSongsRemain() {
+        assertFalse(
+            shouldClearEmptyCastState(
+                hasRemoteStatus = true,
+                hasRemoteMedia = false,
+                isCastConnected = true,
+                hasPendingHandoff = false,
+                hasMoreAppQueueItems = true,
+                idleReason = CAST_IDLE_REASON_FINISHED,
+            ),
+        )
+        assertFalse(
+            shouldClearEmptyCastState(
+                hasRemoteStatus = true,
+                hasRemoteMedia = false,
+                isCastConnected = true,
+                hasPendingHandoff = false,
+                hasMoreAppQueueItems = true,
+                idleReason = CAST_IDLE_REASON_ERROR,
+            ),
+        )
+        assertTrue(
+            shouldClearEmptyCastState(
+                hasRemoteStatus = true,
+                hasRemoteMedia = false,
+                isCastConnected = true,
+                hasPendingHandoff = false,
+                hasMoreAppQueueItems = false,
+                idleReason = CAST_IDLE_REASON_FINISHED,
+            ),
+        )
+        assertTrue(
+            shouldClearEmptyCastState(
+                hasRemoteStatus = true,
+                hasRemoteMedia = false,
+                isCastConnected = true,
+                hasPendingHandoff = false,
+                hasMoreAppQueueItems = true,
+                idleReason = CAST_IDLE_REASON_NONE,
             ),
         )
     }
