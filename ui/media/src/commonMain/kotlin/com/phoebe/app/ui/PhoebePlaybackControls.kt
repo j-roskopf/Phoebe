@@ -80,10 +80,11 @@ fun TransportIcon(
     active: Boolean = false,
     filled: Boolean = false,
     iconSize: Dp = 20.dp,
+    buttonSize: Dp = 44.dp,
 ) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (active) PhoebeUi.accent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable(onClick = onClick)

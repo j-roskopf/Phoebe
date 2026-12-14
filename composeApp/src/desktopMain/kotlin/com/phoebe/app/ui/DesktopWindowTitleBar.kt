@@ -63,7 +63,7 @@ fun WindowScope.DesktopWindowTitleBar(
             .height(captionHeight),
     ) {
         // Keep in sync with PhoebeRoot's compact breakpoint.
-        val compactLayout = maxWidth < 1200.dp
+        val compactLayout = maxWidth < CompactShellBreakpoint
         Row(Modifier.fillMaxSize()) {
             if (!compactLayout) {
                 WindowDraggableArea(

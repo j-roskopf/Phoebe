@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -127,47 +128,463 @@ fun DesktopTransport(
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val ultimateGuitarTrack = track?.takeIf { showUltimateGuitarButton && it.title.isNotBlank() }
-        val overflowSecondaryControls = maxWidth < 960.dp
-        val denseTransport = maxWidth < 760.dp
-        val horizontalPadding = when {
-            denseTransport -> 16.dp
-            overflowSecondaryControls -> 18.dp
-            compact -> 20.dp
-            else -> 24.dp
+        val layoutPlan = resolveDesktopTransportLayoutPlan(
+            maxWidth = maxWidth,
+            compact = compact,
+            showListenBrainzFeedback = showListenBrainzFeedback,
+            showCastControls = showCastControls,
+            hasUltimateGuitar = ultimateGuitarTrack != null,
+            upNextToggleEnabled = upNextToggleEnabled,
+        )
+        val overflowSet = layoutPlan.overflowActions.toSet()
+        val overflowHasActiveAction = layoutPlan.overflowActions.any { action ->
+            when (action) {
+                DesktopTransportSecondaryAction.Cast -> showCastControls && (castState.isConnected || remotePlaybackTarget != null)
+                DesktopTransportSecondaryAction.Equalizer -> equalizerProfile.enabled
+                DesktopTransportSecondaryAction.Visualizer -> visualizerPreset.isVisualizer
+                DesktopTransportSecondaryAction.Lyrics -> lyricsVisible
+                DesktopTransportSecondaryAction.UltimateGuitar -> false
+                DesktopTransportSecondaryAction.UpNext -> upNextVisible
+            }
         }
-        val artworkSize = if (denseTransport) 52.dp else 56.dp
-        val titleWidth = when {
-            denseTransport -> 122.dp
-            overflowSecondaryControls -> 132.dp
-            compact -> 156.dp
-            else -> 190.dp
+        val barBackgroundModifier = Modifier
+            .fillMaxWidth()
+            .background(PhoebeUi.panel)
+            .border(BorderStroke(1.dp, PhoebeUi.border))
+        if (layoutPlan.stacked) {
+            Column(
+                modifier = barBackgroundModifier
+                    .heightIn(min = 124.dp)
+                    .padding(horizontal = layoutPlan.horizontalPadding, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DesktopTransportNowPlayingBlock(
+                        track = track,
+                        hasTrack = hasTrack,
+                        liked = liked,
+                        canLike = canLike,
+                        showListenBrainzFeedback = showListenBrainzFeedback,
+                        listenBrainzFeedbackTarget = listenBrainzFeedbackTarget,
+                        remotePlaybackTarget = remotePlaybackTarget,
+                        artworkSize = layoutPlan.artworkSize,
+                        artworkGap = layoutPlan.artworkGap,
+                        titleWidth = null,
+                        showAlbumLine = false,
+                        showAudioQuality = false,
+                        likeButtonSize = 32.dp,
+                        onToggleLiked = { track?.let(likeActions.onToggleLiked) },
+                        onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
+                        onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
+                        onListenBrainzFeedback = onListenBrainzFeedback,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(layoutPlan.sectionGap))
+                    DesktopTransportControlsRow(
+                        hasTrack = hasTrack,
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        shuffle = shuffle,
+                        repeat = repeat,
+                        buttonSize = layoutPlan.controlButtonSize,
+                        playButtonSize = layoutPlan.playButtonSize,
+                        gap = layoutPlan.transportGap,
+                        onShuffle = onShuffle,
+                        onPrevious = onPrevious,
+                        onToggle = onToggle,
+                        onNext = onNext,
+                        onRepeat = onRepeat,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProgressLine(
+                        positionMs = positionMs,
+                        bufferedPositionMs = timelineBufferedPositionMs,
+                        durationMs = track?.durationMs ?: 0L,
+                        waveformSeed = track?.let(::trackWaveformSeed) ?: "",
+                        modifier = Modifier.weight(1f),
+                        onSeek = if (hasTrack) onSeek else null,
+                        barHeight = 18.dp,
+                        labelFontSize = 11.sp,
+                        labelSpacing = 2.dp,
+                        maxBarSlots = layoutPlan.maxBarSlots,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    DesktopTransportSecondaryBar(
+                        layoutPlan = layoutPlan,
+                        volume = volume,
+                        showCastControls = showCastControls,
+                        castState = castState,
+                        remotePlaybackTarget = remotePlaybackTarget,
+                        equalizerEnabled = equalizerProfile.enabled,
+                        visualizerPreset = visualizerPreset,
+                        lyricsVisible = lyricsVisible,
+                        upNextVisible = upNextVisible,
+                        upNextToggleEnabled = upNextToggleEnabled,
+                        ultimateGuitarTrack = ultimateGuitarTrack,
+                        overflowActions = overflowSet,
+                        overflowHasActiveAction = overflowHasActiveAction,
+                        transportOptionsOpen = transportOptionsOpen,
+                        onTransportOptionsOpenChange = { transportOptionsOpen = it },
+                        onVolume = onVolume,
+                        onCast = onCast,
+                        onEqualizer = { equalizerOpen = true },
+                        onVisualizerPreset = onVisualizerPreset,
+                        onLyrics = onLyrics,
+                        onUltimateGuitar = onUltimateGuitar,
+                        onToggleUpNext = onToggleUpNext,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = barBackgroundModifier
+                    .height(124.dp)
+                    .padding(horizontal = layoutPlan.horizontalPadding, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DesktopTransportNowPlayingBlock(
+                    track = track,
+                    hasTrack = hasTrack,
+                    liked = liked,
+                    canLike = canLike,
+                    showListenBrainzFeedback = showListenBrainzFeedback,
+                    listenBrainzFeedbackTarget = listenBrainzFeedbackTarget,
+                    remotePlaybackTarget = remotePlaybackTarget,
+                    artworkSize = layoutPlan.artworkSize,
+                    artworkGap = layoutPlan.artworkGap,
+                    titleWidth = layoutPlan.titleWidth,
+                    showAlbumLine = true,
+                    showAudioQuality = layoutPlan.showAudioQuality,
+                    likeButtonSize = 34.dp,
+                    onToggleLiked = { track?.let(likeActions.onToggleLiked) },
+                    onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
+                    onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
+                    onListenBrainzFeedback = onListenBrainzFeedback,
+                )
+                Spacer(Modifier.width(layoutPlan.sectionGap))
+                BoxWithConstraints(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val transportWidth = maxWidth.coerceAtMost(layoutPlan.transportWidthCap)
+                    Column(
+                        modifier = Modifier.width(transportWidth),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DesktopTransportControlsRow(
+                            hasTrack = hasTrack,
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            shuffle = shuffle,
+                            repeat = repeat,
+                            buttonSize = layoutPlan.controlButtonSize,
+                            playButtonSize = layoutPlan.playButtonSize,
+                            gap = layoutPlan.transportGap,
+                            onShuffle = onShuffle,
+                            onPrevious = onPrevious,
+                            onToggle = onToggle,
+                            onNext = onNext,
+                            onRepeat = onRepeat,
+                        )
+                        ProgressLine(
+                            positionMs = positionMs,
+                            bufferedPositionMs = timelineBufferedPositionMs,
+                            durationMs = track?.durationMs ?: 0L,
+                            waveformSeed = track?.let(::trackWaveformSeed) ?: "",
+                            modifier = Modifier.fillMaxWidth(),
+                            onSeek = if (hasTrack) onSeek else null,
+                            barHeight = 20.dp,
+                            labelFontSize = 11.sp,
+                            labelSpacing = 2.dp,
+                            maxBarSlots = layoutPlan.maxBarSlots,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(layoutPlan.sectionGap))
+                DesktopTransportSecondaryBar(
+                    layoutPlan = layoutPlan,
+                    volume = volume,
+                    showCastControls = showCastControls,
+                    castState = castState,
+                    remotePlaybackTarget = remotePlaybackTarget,
+                    equalizerEnabled = equalizerProfile.enabled,
+                    visualizerPreset = visualizerPreset,
+                    lyricsVisible = lyricsVisible,
+                    upNextVisible = upNextVisible,
+                    upNextToggleEnabled = upNextToggleEnabled,
+                    ultimateGuitarTrack = ultimateGuitarTrack,
+                    overflowActions = overflowSet,
+                    overflowHasActiveAction = overflowHasActiveAction,
+                    transportOptionsOpen = transportOptionsOpen,
+                    onTransportOptionsOpenChange = { transportOptionsOpen = it },
+                    onVolume = onVolume,
+                    onCast = onCast,
+                    onEqualizer = { equalizerOpen = true },
+                    onVisualizerPreset = onVisualizerPreset,
+                    onLyrics = onLyrics,
+                    onUltimateGuitar = onUltimateGuitar,
+                    onToggleUpNext = onToggleUpNext,
+                )
+            }
         }
-        val transportGap = when {
-            denseTransport -> 8.dp
-            overflowSecondaryControls -> 14.dp
-            compact -> 18.dp
-            else -> 24.dp
+    }
+}
+
+internal enum class DesktopTransportSecondaryAction {
+    Cast,
+    Equalizer,
+    Visualizer,
+    Lyrics,
+    UltimateGuitar,
+    UpNext,
+}
+
+private val DesktopTransportSecondaryVisualOrder = listOf(
+    DesktopTransportSecondaryAction.Cast,
+    DesktopTransportSecondaryAction.Equalizer,
+    DesktopTransportSecondaryAction.Visualizer,
+    DesktopTransportSecondaryAction.Lyrics,
+    DesktopTransportSecondaryAction.UltimateGuitar,
+    DesktopTransportSecondaryAction.UpNext,
+)
+
+internal data class DesktopTransportLayoutPlan(
+    val stacked: Boolean,
+    val horizontalPadding: Dp,
+    val sectionGap: Dp,
+    val artworkSize: Dp,
+    val artworkGap: Dp,
+    val titleWidth: Dp,
+    val showAudioQuality: Boolean,
+    val controlButtonSize: Dp,
+    val playButtonSize: Dp,
+    val transportGap: Dp,
+    val transportWidthCap: Dp,
+    val inlineVolume: Boolean,
+    val volumeIconSize: Dp,
+    val volumeSliderWidth: Dp,
+    val rightActionGap: Dp,
+    val actionButtonSize: Dp,
+    val inlineActions: List<DesktopTransportSecondaryAction>,
+    val overflowActions: List<DesktopTransportSecondaryAction>,
+    val maxBarSlots: Int,
+)
+
+internal fun resolveDesktopTransportLayoutPlan(
+    maxWidth: Dp,
+    compact: Boolean,
+    showListenBrainzFeedback: Boolean,
+    showCastControls: Boolean,
+    hasUltimateGuitar: Boolean,
+    upNextToggleEnabled: Boolean,
+): DesktopTransportLayoutPlan {
+    val availableByPriority = buildList {
+        if (hasUltimateGuitar) add(DesktopTransportSecondaryAction.UltimateGuitar)
+        if (upNextToggleEnabled) add(DesktopTransportSecondaryAction.UpNext)
+        add(DesktopTransportSecondaryAction.Lyrics)
+        if (showCastControls) add(DesktopTransportSecondaryAction.Cast)
+        add(DesktopTransportSecondaryAction.Equalizer)
+        add(DesktopTransportSecondaryAction.Visualizer)
+        if (!upNextToggleEnabled) add(DesktopTransportSecondaryAction.UpNext)
+    }
+    val listenBrainzWidth = if (showListenBrainzFeedback) 50.dp else 0.dp
+    val singleRowMinWidth = maxOf(720.dp, 666.dp + listenBrainzWidth)
+    if (maxWidth < singleRowMinWidth) {
+        val horizontalPadding = 14.dp
+        val sectionGap = 8.dp
+        val rightActionGap = 6.dp
+        val actionButtonSize = 36.dp
+        val inlineVolume = maxWidth >= 380.dp
+        val volumeIconSize = 18.dp
+        val volumeSliderWidth = if (maxWidth >= 560.dp) 100.dp else 80.dp
+        val volumeBlockWidth = if (inlineVolume) {
+            volumeIconSize + rightActionGap + volumeSliderWidth
+        } else {
+            0.dp
         }
-        val transportWidthCap = when {
-            overflowSecondaryControls -> 360.dp
-            compact -> 320.dp
-            else -> 640.dp
-        }
-        val inlineVolume = !denseTransport
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(124.dp)
-                .background(PhoebeUi.panel)
-                .border(BorderStroke(1.dp, PhoebeUi.border))
-                .padding(horizontal = horizontalPadding, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val minProgressWidth = if (maxWidth >= 540.dp) 240.dp else 180.dp
+        val secondaryBudget = (
+            maxWidth - horizontalPadding * 2 - minProgressWidth - 12.dp - volumeBlockWidth
+            ).coerceAtLeast(0.dp)
+        val slotWidth = actionButtonSize + rightActionGap
+        val (inlineActions, overflowActions) = packDesktopTransportSecondaryActions(
+            availableByPriority = availableByPriority,
+            budget = secondaryBudget,
+            slotWidth = slotWidth,
+        )
+        return DesktopTransportLayoutPlan(
+            stacked = true,
+            horizontalPadding = horizontalPadding,
+            sectionGap = sectionGap,
+            artworkSize = 44.dp,
+            artworkGap = 10.dp,
+            titleWidth = 140.dp,
+            showAudioQuality = false,
+            controlButtonSize = 36.dp,
+            playButtonSize = 42.dp,
+            transportGap = 4.dp,
+            transportWidthCap = 360.dp,
+            inlineVolume = inlineVolume,
+            volumeIconSize = volumeIconSize,
+            volumeSliderWidth = volumeSliderWidth,
+            rightActionGap = rightActionGap,
+            actionButtonSize = actionButtonSize,
+            inlineActions = inlineActions,
+            overflowActions = overflowActions,
+            maxBarSlots = 96,
+        )
+    }
+
+    val roomyDesktop = maxWidth >= 1120.dp
+    val wideDesktop = maxWidth >= 1240.dp && !compact
+    val mediumLandscape = maxWidth >= 960.dp
+    val horizontalPadding = when {
+        roomyDesktop -> 24.dp
+        else -> 16.dp
+    }
+    val sectionGap = when {
+        wideDesktop -> 24.dp
+        roomyDesktop -> 16.dp
+        else -> 12.dp
+    }
+    val artworkSize = if (roomyDesktop) 56.dp else 52.dp
+    val artworkGap = if (roomyDesktop) 12.dp else 10.dp
+    val titleWidth = when {
+        roomyDesktop -> 190.dp
+        maxWidth >= 1000.dp -> 164.dp
+        maxWidth >= 900.dp -> 148.dp
+        else -> 128.dp
+    }
+    val likeWidth = 34.dp
+    val leftWidth = artworkSize + artworkGap + titleWidth + likeWidth + listenBrainzWidth
+    val controlButtonSize = if (roomyDesktop) 44.dp else 40.dp
+    val playButtonSize = if (roomyDesktop) 48.dp else 44.dp
+    val transportGap = when {
+        wideDesktop -> 24.dp
+        roomyDesktop -> 20.dp
+        mediumLandscape -> 12.dp
+        else -> 8.dp
+    }
+    val controlsRowWidth = controlButtonSize * 4 + playButtonSize + transportGap * 4
+    val centerMinWidth = controlsRowWidth + 16.dp
+    val volumeIconSize = 20.dp
+    val rightActionGap = when {
+        wideDesktop -> 10.dp
+        mediumLandscape -> 8.dp
+        else -> 6.dp
+    }
+    val volumeSliderWidth = when {
+        wideDesktop -> 112.dp
+        roomyDesktop -> 104.dp
+        mediumLandscape -> 88.dp
+        else -> 76.dp
+    }
+    val actionButtonSize = when {
+        mediumLandscape -> 40.dp
+        else -> 38.dp
+    }
+    val volumeBlockWidth = volumeIconSize + rightActionGap + volumeSliderWidth
+    val secondaryBudget = (
+        maxWidth - horizontalPadding * 2 - leftWidth - sectionGap * 2 - centerMinWidth - volumeBlockWidth
+        ).coerceAtLeast(0.dp)
+    val slotWidth = actionButtonSize + rightActionGap
+    val (inlineActions, overflowActions) = packDesktopTransportSecondaryActions(
+        availableByPriority = availableByPriority,
+        budget = secondaryBudget,
+        slotWidth = slotWidth,
+    )
+    return DesktopTransportLayoutPlan(
+        stacked = false,
+        horizontalPadding = horizontalPadding,
+        sectionGap = sectionGap,
+        artworkSize = artworkSize,
+        artworkGap = artworkGap,
+        titleWidth = titleWidth,
+        showAudioQuality = roomyDesktop,
+        controlButtonSize = controlButtonSize,
+        playButtonSize = playButtonSize,
+        transportGap = transportGap,
+        transportWidthCap = when {
+            wideDesktop -> 640.dp
+            roomyDesktop -> 480.dp
+            else -> 380.dp
+        },
+        inlineVolume = true,
+        volumeIconSize = volumeIconSize,
+        volumeSliderWidth = volumeSliderWidth,
+        rightActionGap = rightActionGap,
+        actionButtonSize = actionButtonSize,
+        inlineActions = inlineActions,
+        overflowActions = overflowActions,
+        maxBarSlots = when {
+            wideDesktop -> 220
+            mediumLandscape -> 160
+            else -> 120
+        },
+    )
+}
+
+private fun packDesktopTransportSecondaryActions(
+    availableByPriority: List<DesktopTransportSecondaryAction>,
+    budget: Dp,
+    slotWidth: Dp,
+): Pair<List<DesktopTransportSecondaryAction>, List<DesktopTransportSecondaryAction>> {
+    if (availableByPriority.isEmpty()) return emptyList<DesktopTransportSecondaryAction>() to emptyList()
+    val allWidth = slotWidth * availableByPriority.size
+    if (allWidth <= budget) {
+        val inlineSet = availableByPriority.toSet()
+        return DesktopTransportSecondaryVisualOrder.filter { it in inlineSet } to emptyList()
+    }
+    val remainingForInline = (budget - slotWidth).coerceAtLeast(0.dp)
+    val inlineCount = (remainingForInline / slotWidth).toInt().coerceIn(0, availableByPriority.size)
+    val inlineSet = availableByPriority.take(inlineCount).toSet()
+    val inline = DesktopTransportSecondaryVisualOrder.filter { it in inlineSet }
+    val overflow = DesktopTransportSecondaryVisualOrder.filter { it in availableByPriority && it !in inlineSet }
+    return inline to overflow
+}
+
+@Composable
+private fun DesktopTransportNowPlayingBlock(
+    track: Track?,
+    hasTrack: Boolean,
+    liked: Boolean,
+    canLike: Boolean,
+    showListenBrainzFeedback: Boolean,
+    listenBrainzFeedbackTarget: ListenBrainzFeedbackTarget,
+    remotePlaybackTarget: String?,
+    artworkSize: Dp,
+    artworkGap: Dp,
+    titleWidth: Dp?,
+    showAlbumLine: Boolean,
+    showAudioQuality: Boolean,
+    likeButtonSize: Dp,
+    onToggleLiked: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    onOpenArtist: () -> Unit,
+    onListenBrainzFeedback: (ListenBrainzFeedbackScore) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (track != null) {
             BottomTransportArtworkShadow(
                 modifier = Modifier
                     .size(artworkSize)
-                    .phoebeClickable { trackNavigationActions.onOpenAlbumForTrack(track) },
+                    .phoebeClickable(onClick = onOpenAlbum),
             ) {
                 TrackArtworkImage(
                     track,
@@ -179,18 +596,24 @@ fun DesktopTransport(
             BottomTransportArtworkShadow(Modifier.size(artworkSize)) {
                 EmptyNowPlayingArtworkSlot(
                     Modifier.fillMaxSize(),
-                    glyphSp = 20.sp,
+                    glyphSp = if (artworkSize < 50.dp) 18.sp else 20.sp,
                     shadowElevation = 0.dp,
                 )
             }
         }
-        Spacer(Modifier.width(if (denseTransport) 10.dp else 12.dp))
-        Column(Modifier.width(titleWidth)) {
+        Spacer(Modifier.width(artworkGap))
+        Column(
+            modifier = if (titleWidth != null) {
+                Modifier.width(titleWidth)
+            } else {
+                Modifier.weight(1f)
+            },
+        ) {
             Text(
                 track?.title ?: "Nothing playing",
                 color = PhoebeUi.primaryText,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = if (showAlbumLine) 14.sp else 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -202,31 +625,31 @@ fun DesktopTransport(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.phoebeClickable(
                     enabled = track != null && track.artist.isNotBlank(),
-                ) {
-                    track?.let { trackNavigationActions.onOpenArtistForTrack(it) }
-                },
+                    onClick = onOpenArtist,
+                ),
             )
-            Text(
-                track?.album?.takeIf { it.isNotBlank() } ?: "",
-                color = PhoebeUi.mutedText,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.phoebeClickable(
-                    enabled = track != null && track.album.isNotBlank(),
-                ) {
-                    track?.let { trackNavigationActions.onOpenAlbumForTrack(it) }
-                },
-            )
+            if (showAlbumLine) {
+                Text(
+                    track?.album?.takeIf { it.isNotBlank() } ?: "",
+                    color = PhoebeUi.mutedText,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.phoebeClickable(
+                        enabled = track != null && track.album.isNotBlank(),
+                        onClick = onOpenAlbum,
+                    ),
+                )
+            }
             if (remotePlaybackTarget != null) {
                 Text(
                     text = if (remotePlaybackTarget.startsWith("Music Assistant:") || remotePlaybackTarget.startsWith("Controlling ")) remotePlaybackTarget else "Controlling $remotePlaybackTarget",
                     color = PhoebeUi.accentLight,
-                    fontSize = 11.sp,
+                    fontSize = if (showAlbumLine) 11.sp else 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            } else if (!overflowSecondaryControls) {
+            } else if (showAudioQuality) {
                 AudioQualityText(
                     track = track,
                     compact = true,
@@ -237,8 +660,8 @@ fun DesktopTransport(
         LikeButton(
             liked = liked,
             enabled = canLike,
-            onClick = { track?.let(likeActions.onToggleLiked) },
-            modifier = Modifier.size(34.dp),
+            onClick = onToggleLiked,
+            modifier = Modifier.size(likeButtonSize),
         )
         if (showListenBrainzFeedback) {
             Spacer(Modifier.width(8.dp))
@@ -248,151 +671,163 @@ fun DesktopTransport(
                 stackedVotes = true,
             )
         }
-        Spacer(Modifier.width(if (overflowSecondaryControls || compact) 10.dp else 24.dp))
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            val transportWidth = maxWidth.coerceAtMost(transportWidthCap)
-            Column(
-                modifier = Modifier.width(transportWidth),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(transportGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    ShuffleIcon(active = shuffle, onClick = onShuffle)
-                    TransportIcon(PhoebeIcon.Previous, "Previous Track", onPrevious, iconSize = 16.dp)
-                    PlayButton(isPlaying, isBuffering, 48.dp, onToggle, enabled = hasTrack)
-                    TransportIcon(PhoebeIcon.Next, "Next Track", onNext, iconSize = 16.dp)
-                    RepeatIcon(mode = repeat, onClick = onRepeat)
-                }
-                ProgressLine(
-                    positionMs = positionMs,
-                    bufferedPositionMs = timelineBufferedPositionMs,
-                    durationMs = track?.durationMs ?: 0L,
-                    waveformSeed = track?.let(::trackWaveformSeed) ?: "",
-                    modifier = Modifier.fillMaxWidth(),
-                    onSeek = if (hasTrack) onSeek else null,
-                    barHeight = 20.dp,
-                    labelFontSize = 11.sp,
-                    labelSpacing = 2.dp,
-                    maxBarSlots = when {
-                        denseTransport -> 88
-                        overflowSecondaryControls || compact -> 140
-                        else -> 220
-                    },
+    }
+}
+
+@Composable
+private fun DesktopTransportControlsRow(
+    hasTrack: Boolean,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    shuffle: Boolean,
+    repeat: RepeatMode,
+    buttonSize: Dp,
+    playButtonSize: Dp,
+    gap: Dp,
+    onShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onRepeat: () -> Unit,
+) {
+    val skipIconSize = if (buttonSize < 40.dp) 15.dp else 16.dp
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(playButtonSize),
+    ) {
+        ShuffleIcon(active = shuffle, onClick = onShuffle, buttonSize = buttonSize)
+        TransportIcon(PhoebeIcon.Previous, "Previous Track", onPrevious, iconSize = skipIconSize, buttonSize = buttonSize)
+        PlayButton(isPlaying, isBuffering, playButtonSize, onToggle, enabled = hasTrack)
+        TransportIcon(PhoebeIcon.Next, "Next Track", onNext, iconSize = skipIconSize, buttonSize = buttonSize)
+        RepeatIcon(mode = repeat, onClick = onRepeat, buttonSize = buttonSize)
+    }
+}
+
+@Composable
+private fun DesktopTransportSecondaryBar(
+    layoutPlan: DesktopTransportLayoutPlan,
+    volume: Float,
+    showCastControls: Boolean,
+    castState: CastState,
+    remotePlaybackTarget: String?,
+    equalizerEnabled: Boolean,
+    visualizerPreset: NowPlayingVisualizerPreset,
+    lyricsVisible: Boolean,
+    upNextVisible: Boolean,
+    upNextToggleEnabled: Boolean,
+    ultimateGuitarTrack: Track?,
+    overflowActions: Set<DesktopTransportSecondaryAction>,
+    overflowHasActiveAction: Boolean,
+    transportOptionsOpen: Boolean,
+    onTransportOptionsOpenChange: (Boolean) -> Unit,
+    onVolume: (Float) -> Unit,
+    onCast: () -> Unit,
+    onEqualizer: () -> Unit,
+    onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit,
+    onLyrics: () -> Unit,
+    onUltimateGuitar: (Track) -> Unit,
+    onToggleUpNext: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(layoutPlan.rightActionGap),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(44.dp),
+    ) {
+        if (layoutPlan.inlineVolume) {
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                PhoebeIconView(
+                    PhoebeIcon.Volume,
+                    tint = PhoebeUi.secondaryText,
+                    modifier = Modifier.size(layoutPlan.volumeIconSize),
+                )
+            }
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                VolumeSlider(
+                    volume,
+                    onVolume,
+                    Modifier.width(layoutPlan.volumeSliderWidth),
                 )
             }
         }
-        Spacer(Modifier.width(if (overflowSecondaryControls || compact) 10.dp else 24.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(if (overflowSecondaryControls) 8.dp else 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.height(44.dp),
-        ) {
-            if (!overflowSecondaryControls || inlineVolume) {
-                Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
-                    PhoebeIconView(PhoebeIcon.Volume, tint = PhoebeUi.secondaryText, modifier = Modifier.size(20.dp))
-                }
-                Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
-                    VolumeSlider(
-                        volume,
-                        onVolume,
-                        Modifier.width(
-                            when {
-                                overflowSecondaryControls -> 72.dp
-                                compact -> 84.dp
-                                else -> 112.dp
-                            },
-                        ),
-                    )
-                }
-            }
-            if (overflowSecondaryControls) {
-                if (ultimateGuitarTrack != null) {
-                    TransportIcon(
-                        PhoebeIcon.Guitar,
-                        "Open Ultimate Guitar",
-                        { onUltimateGuitar(ultimateGuitarTrack) },
-                    )
-                }
-                Box {
-                    TransportIcon(
-                        PhoebeIcon.More,
-                        "More playback options",
-                        { transportOptionsOpen = true },
-                        active = (showCastControls && castState.isConnected) ||
-                            equalizerProfile.enabled ||
-                            visualizerPreset.isVisualizer ||
-                            lyricsVisible ||
-                            upNextVisible,
-                    )
-                    PlaybackOptionsMenu(
-                        expanded = transportOptionsOpen,
-                        includeVolume = !inlineVolume,
-                        showCastControls = showCastControls,
-                        volume = volume,
-                        castState = castState,
-                        equalizerEnabled = equalizerProfile.enabled,
-                        visualizerPreset = visualizerPreset,
-                        lyricsVisible = lyricsVisible,
-                        upNextVisible = upNextVisible,
-                        upNextToggleEnabled = upNextToggleEnabled,
-                        ultimateGuitarTrack = ultimateGuitarTrack,
-                        onDismiss = { transportOptionsOpen = false },
-                        onVolume = onVolume,
-                        onCast = onCast,
-                        onEqualizer = { equalizerOpen = true },
-                        onVisualizerPreset = onVisualizerPreset,
-                        onLyrics = onLyrics,
-                        onUltimateGuitar = onUltimateGuitar,
-                        onToggleUpNext = onToggleUpNext,
-                    )
-                }
-            } else {
-                if (showCastControls) {
+        layoutPlan.inlineActions.forEach { action ->
+            when (action) {
+                DesktopTransportSecondaryAction.Cast -> if (showCastControls) {
                     CastIcon(
                         active = castState.isConnected || remotePlaybackTarget != null,
                         loading = castState.isBuffering,
                         enabled = true,
                         onClick = onCast,
+                        buttonSize = layoutPlan.actionButtonSize,
                     )
                 }
-                TransportIcon(
+                DesktopTransportSecondaryAction.Equalizer -> TransportIcon(
                     PhoebeIcon.Equalizer,
                     "Equalizer",
-                    { equalizerOpen = true },
-                    active = equalizerProfile.enabled,
+                    onEqualizer,
+                    active = equalizerEnabled,
+                    buttonSize = layoutPlan.actionButtonSize,
                 )
-                VisualizerPresetButton(
+                DesktopTransportSecondaryAction.Visualizer -> VisualizerPresetButton(
                     selected = visualizerPreset,
                     onSelected = onVisualizerPreset,
+                    buttonSize = layoutPlan.actionButtonSize,
                 )
-                TransportIcon(
+                DesktopTransportSecondaryAction.Lyrics -> TransportIcon(
                     PhoebeIcon.Lyrics,
                     if (lyricsVisible) "Hide Lyrics" else "Show Lyrics",
                     onLyrics,
                     active = lyricsVisible,
+                    buttonSize = layoutPlan.actionButtonSize,
                 )
-                if (ultimateGuitarTrack != null) {
+                DesktopTransportSecondaryAction.UltimateGuitar -> ultimateGuitarTrack?.let { guitarTrack ->
                     TransportIcon(
                         PhoebeIcon.Guitar,
                         "Open Ultimate Guitar",
-                        { onUltimateGuitar(ultimateGuitarTrack) },
+                        { onUltimateGuitar(guitarTrack) },
+                        buttonSize = layoutPlan.actionButtonSize,
                     )
                 }
-                UpNextToggleIcon(
+                DesktopTransportSecondaryAction.UpNext -> UpNextToggleIcon(
                     visible = upNextVisible,
                     enabled = upNextToggleEnabled,
                     onClick = onToggleUpNext,
+                    buttonSize = layoutPlan.actionButtonSize,
                 )
             }
         }
+        if (overflowActions.isNotEmpty() || !layoutPlan.inlineVolume) {
+            Box {
+                TransportIcon(
+                    PhoebeIcon.More,
+                    "More playback options",
+                    { onTransportOptionsOpenChange(true) },
+                    active = overflowHasActiveAction,
+                    buttonSize = layoutPlan.actionButtonSize,
+                )
+                PlaybackOptionsMenu(
+                    expanded = transportOptionsOpen,
+                    includeVolume = !layoutPlan.inlineVolume,
+                    overflowActions = overflowActions,
+                    showCastControls = showCastControls,
+                    volume = volume,
+                    castState = castState,
+                    equalizerEnabled = equalizerEnabled,
+                    visualizerPreset = visualizerPreset,
+                    lyricsVisible = lyricsVisible,
+                    upNextVisible = upNextVisible,
+                    upNextToggleEnabled = upNextToggleEnabled,
+                    ultimateGuitarTrack = ultimateGuitarTrack,
+                    onDismiss = { onTransportOptionsOpenChange(false) },
+                    onVolume = onVolume,
+                    onCast = onCast,
+                    onEqualizer = onEqualizer,
+                    onVisualizerPreset = onVisualizerPreset,
+                    onLyrics = onLyrics,
+                    onUltimateGuitar = onUltimateGuitar,
+                    onToggleUpNext = onToggleUpNext,
+                )
+            }
         }
     }
 }
@@ -640,6 +1075,7 @@ private fun ListenBrainzFeedbackTextButton(
 private fun PlaybackOptionsMenu(
     expanded: Boolean,
     includeVolume: Boolean,
+    overflowActions: Set<DesktopTransportSecondaryAction>,
     showCastControls: Boolean,
     volume: Float,
     castState: CastState,
@@ -672,7 +1108,7 @@ private fun PlaybackOptionsMenu(
                 VolumeSlider(volume, onVolume, Modifier.weight(1f))
             }
         }
-        if (showCastControls) {
+        if (showCastControls && DesktopTransportSecondaryAction.Cast in overflowActions) {
             PlaybackOptionsMenuItem(
                 icon = PhoebeIcon.Cast,
                 text = when {
@@ -689,40 +1125,46 @@ private fun PlaybackOptionsMenu(
                 },
             )
         }
-        PlaybackOptionsMenuItem(
-            icon = PhoebeIcon.Equalizer,
-            text = "Equalizer",
-            active = equalizerEnabled,
-            onClick = {
-                onEqualizer()
-                onDismiss()
-            },
-        )
-        visualizerQuickChoices().forEach { preset ->
-            val active = visualizerChoiceActive(preset, visualizerPreset)
+        if (DesktopTransportSecondaryAction.Equalizer in overflowActions) {
             PlaybackOptionsMenuItem(
-                icon = if (preset is NowPlayingVisualizerPreset.Artwork) {
-                    PhoebeIcon.Music
-                } else {
-                    PhoebeIcon.Visualizer
-                },
-                text = preset.label,
-                active = active,
+                icon = PhoebeIcon.Equalizer,
+                text = "Equalizer",
+                active = equalizerEnabled,
                 onClick = {
-                    onVisualizerPreset(preset)
+                    onEqualizer()
                     onDismiss()
                 },
             )
         }
-        PlaybackOptionsMenuItem(
-            icon = PhoebeIcon.Lyrics,
-            text = if (lyricsVisible) "Hide Lyrics" else "Show Lyrics",
-            active = lyricsVisible,
-            onClick = {
-                onLyrics()
-                onDismiss()
-            },
-        )
+        if (DesktopTransportSecondaryAction.Visualizer in overflowActions) {
+            visualizerQuickChoices().forEach { preset ->
+                val active = visualizerChoiceActive(preset, visualizerPreset)
+                PlaybackOptionsMenuItem(
+                    icon = if (preset is NowPlayingVisualizerPreset.Artwork) {
+                        PhoebeIcon.Music
+                    } else {
+                        PhoebeIcon.Visualizer
+                    },
+                    text = preset.label,
+                    active = active,
+                    onClick = {
+                        onVisualizerPreset(preset)
+                        onDismiss()
+                    },
+                )
+            }
+        }
+        if (DesktopTransportSecondaryAction.Lyrics in overflowActions) {
+            PlaybackOptionsMenuItem(
+                icon = PhoebeIcon.Lyrics,
+                text = if (lyricsVisible) "Hide Lyrics" else "Show Lyrics",
+                active = lyricsVisible,
+                onClick = {
+                    onLyrics()
+                    onDismiss()
+                },
+            )
+        }
         if (ultimateGuitarTrack != null) {
             PlaybackOptionsMenuItem(
                 icon = PhoebeIcon.Guitar,
@@ -734,16 +1176,18 @@ private fun PlaybackOptionsMenu(
                 },
             )
         }
-        PlaybackOptionsMenuItem(
-            icon = PhoebeIcon.Queue,
-            text = if (upNextVisible) "Hide Up Next" else "Show Up Next",
-            active = upNextVisible,
-            enabled = upNextToggleEnabled,
-            onClick = {
-                onToggleUpNext()
-                onDismiss()
-            },
-        )
+        if (DesktopTransportSecondaryAction.UpNext in overflowActions) {
+            PlaybackOptionsMenuItem(
+                icon = PhoebeIcon.Queue,
+                text = if (upNextVisible) "Hide Up Next" else "Show Up Next",
+                active = upNextVisible,
+                enabled = upNextToggleEnabled,
+                onClick = {
+                    onToggleUpNext()
+                    onDismiss()
+                },
+            )
+        }
     }
 }
 
@@ -802,10 +1246,10 @@ private fun BottomTransportArtworkShadow(
 }
 
 @Composable
-fun ShuffleIcon(active: Boolean, onClick: () -> Unit) {
+fun ShuffleIcon(active: Boolean, onClick: () -> Unit, buttonSize: Dp = 44.dp) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (active) PhoebeUi.accent.copy(alpha = 0.16f) else Color.Transparent)
             .phoebeClickable(onClick = onClick)
@@ -813,21 +1257,26 @@ fun ShuffleIcon(active: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         val tint = if (active) PhoebeUi.accentLight else PhoebeUi.primaryText
-        PhoebeIconView(PhoebeIcon.InterwovenArrows, tint = tint, modifier = Modifier.size(20.dp))
+        PhoebeIconView(
+            PhoebeIcon.InterwovenArrows,
+            tint = tint,
+            modifier = Modifier.size(if (buttonSize < 40.dp) 18.dp else 20.dp),
+        )
     }
 }
 
 @Composable
-fun RepeatIcon(mode: RepeatMode, onClick: () -> Unit) {
+fun RepeatIcon(mode: RepeatMode, onClick: () -> Unit, buttonSize: Dp = 44.dp) {
     val active = mode != RepeatMode.Off
     val label = when (mode) {
         RepeatMode.Off -> "Repeat off"
         RepeatMode.One -> "Repeat one"
         RepeatMode.All -> "Repeat all"
     }
+    val badgeHorizontalPadding = if (buttonSize < 40.dp) 6.dp else 8.dp
     Box(
         Modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (active) PhoebeUi.accent.copy(alpha = 0.16f) else Color.Transparent)
             .phoebeClickable(onClick = onClick)
@@ -835,12 +1284,16 @@ fun RepeatIcon(mode: RepeatMode, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         when (mode) {
-            RepeatMode.Off -> PhoebeIconView(PhoebeIcon.Repeat, tint = PhoebeUi.primaryText, modifier = Modifier.size(20.dp))
+            RepeatMode.Off -> PhoebeIconView(
+                PhoebeIcon.Repeat,
+                tint = PhoebeUi.primaryText,
+                modifier = Modifier.size(if (buttonSize < 40.dp) 18.dp else 20.dp),
+            )
             RepeatMode.One -> Box(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(PhoebeUi.accentLight)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = badgeHorizontalPadding, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -854,7 +1307,7 @@ fun RepeatIcon(mode: RepeatMode, onClick: () -> Unit) {
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(PhoebeUi.accentLight)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = badgeHorizontalPadding, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -870,7 +1323,7 @@ fun RepeatIcon(mode: RepeatMode, onClick: () -> Unit) {
 }
 
 @Composable
-fun UpNextToggleIcon(visible: Boolean, enabled: Boolean, onClick: () -> Unit) {
+fun UpNextToggleIcon(visible: Boolean, enabled: Boolean, onClick: () -> Unit, buttonSize: Dp = 40.dp) {
     val tint = when {
         !enabled -> PhoebeUi.mutedText.copy(alpha = 0.35f)
         visible -> PhoebeUi.accentLight
@@ -878,7 +1331,7 @@ fun UpNextToggleIcon(visible: Boolean, enabled: Boolean, onClick: () -> Unit) {
     }
     Box(
         Modifier
-            .size(40.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (visible) PhoebeUi.accent.copy(alpha = 0.16f) else Color.Transparent)
             .let { if (enabled) it.phoebeClickable(onClick = onClick) else it }
@@ -896,6 +1349,7 @@ fun CastIcon(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonSize: Dp = 40.dp,
 ) {
     val strokeColor = when {
         loading -> PhoebeUi.accentLight
@@ -905,7 +1359,7 @@ fun CastIcon(
     }
     Box(
         modifier
-            .size(40.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(if (active || loading) PhoebeUi.accent.copy(alpha = 0.14f) else Color.Transparent)
             .phoebeClickable(enabled = enabled && !loading, onClick = onClick)

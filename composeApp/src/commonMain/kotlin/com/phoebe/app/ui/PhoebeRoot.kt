@@ -316,6 +316,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+internal val CompactShellBreakpoint = 800.dp
+internal val WideDesktopBreakpoint = 1280.dp
+
 private data class PendingMobilePlaybackPreview(
     val tracks: List<Track>,
     val index: Int,
@@ -1461,8 +1464,8 @@ private fun PhoebeRootStateHolder(
     // here results in painter order = source order, with the last one rendered last/highest).
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val compact = maxWidth < 1200.dp
-            val wideDesktop = maxWidth >= 1280.dp
+            val compact = maxWidth < CompactShellBreakpoint
+            val wideDesktop = maxWidth >= WideDesktopBreakpoint
             CompositionLocalProvider(LocalPlaylistDragEnabled provides !compact) {
             val mergesTitleBar = LocalDesktopMergesTitleBar.current
             val shellTintStrength = if (isDesktopPlatform()) 0.72f else 1f

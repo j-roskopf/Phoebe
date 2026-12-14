@@ -349,7 +349,7 @@ internal fun PhoebeScreenshotApp(
             LocalRadioStationRemoteArtworkEnabled provides (scenario != PhoebeScreenshotScenario.Radio),
         ) {
             BoxWithConstraints(modifier.fillMaxSize()) {
-                if (maxWidth < 900.dp) {
+                if (maxWidth < CompactShellBreakpoint) {
                     PhoebeMobileScreenshotScenario(
                         scenario,
                         fixture,
@@ -359,7 +359,7 @@ internal fun PhoebeScreenshotApp(
                         Modifier.fillMaxSize(),
                     )
                 } else {
-                    val wideDesktop = maxWidth >= 1280.dp
+                    val wideDesktop = maxWidth >= WideDesktopBreakpoint
                     PhoebeDesktopScreenshotScenario(
                         scenario = scenario,
                         fixture = fixture,
