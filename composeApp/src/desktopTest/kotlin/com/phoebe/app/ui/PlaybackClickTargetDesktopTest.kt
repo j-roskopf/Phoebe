@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -210,6 +211,159 @@ class PlaybackClickTargetDesktopTest {
         }
 
         onAllNodesWithContentDescription("Open Ultimate Guitar").assertCountEquals(0)
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun desktopTransportTabletPortraitShowsNowPlayingControlsAndVolumeWithoutClipping() = runDesktopComposeUiTest(width = 564, height = 520) {
+        val track = playbackTracks().first()
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(564.dp, 520.dp)) {
+                    DesktopTransport(
+                        track = track,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        bufferedPositionMs = 90_000L,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        volume = 0.7f,
+                        compact = true,
+                        upNextVisible = false,
+                        upNextToggleEnabled = false,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onVolume = {},
+                        onSeek = {},
+                        onLyrics = {},
+                        onToggleUpNext = {},
+                        onCast = {},
+                    )
+                }
+            }
+        }
+
+        onNodeWithText(track.title).assertIsDisplayed()
+        listOf("Shuffle off", "Previous Track", "Pause", "Next Track", "Repeat off", "Volume", "More playback options")
+            .forEach { description ->
+                val bounds = onNodeWithContentDescription(description)
+                    .assertIsDisplayed()
+                    .getBoundsInRoot()
+                assertTrue(bounds.left >= 0.dp, "$description clipped on left: $bounds")
+                assertTrue(bounds.right <= 564.dp, "$description clipped on right: $bounds")
+            }
+
+        onNodeWithContentDescription("More playback options").performClick()
+        waitForIdle()
+        onNodeWithText("Equalizer").assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun desktopTransportTabletLandscapeKeepsAllFiveControlsAndVolumeUnclipped() = runDesktopComposeUiTest(width = 1044, height = 160) {
+        val track = playbackTracks().first()
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(1044.dp, 160.dp)) {
+                    DesktopTransport(
+                        track = track,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        bufferedPositionMs = 90_000L,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        volume = 0.7f,
+                        compact = false,
+                        upNextVisible = true,
+                        upNextToggleEnabled = true,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onVolume = {},
+                        onSeek = {},
+                        onLyrics = {},
+                        onToggleUpNext = {},
+                        onCast = {},
+                    )
+                }
+            }
+        }
+
+        onNodeWithText(track.title).assertIsDisplayed()
+        listOf("Shuffle off", "Previous Track", "Pause", "Next Track", "Repeat off", "Volume")
+            .forEach { description ->
+                val bounds = onNodeWithContentDescription(description)
+                    .assertIsDisplayed()
+                    .getBoundsInRoot()
+                assertTrue(bounds.left >= 0.dp, "$description clipped on left: $bounds")
+                assertTrue(bounds.right <= 1044.dp, "$description clipped on right: $bounds")
+            }
+
+        val repeatBounds = onNodeWithContentDescription("Repeat off").getBoundsInRoot()
+        val volumeBounds = onNodeWithContentDescription("Volume").getBoundsInRoot()
+        assertTrue(
+            repeatBounds.right < volumeBounds.left,
+            "Repeat button ($repeatBounds) overlapped or clipped into Volume ($volumeBounds)",
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun desktopTransportIpadLandscapeKeepsAllControlsAndVolumeUnclipped() = runDesktopComposeUiTest(width = 958, height = 160) {
+        val track = playbackTracks().first()
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(958.dp, 160.dp)) {
+                    DesktopTransport(
+                        track = track,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        bufferedPositionMs = 90_000L,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        volume = 0.7f,
+                        compact = true,
+                        upNextVisible = false,
+                        upNextToggleEnabled = false,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onVolume = {},
+                        onSeek = {},
+                        onLyrics = {},
+                        onToggleUpNext = {},
+                        onCast = {},
+                    )
+                }
+            }
+        }
+
+        onNodeWithText(track.title).assertIsDisplayed()
+        listOf("Shuffle off", "Previous Track", "Pause", "Next Track", "Repeat off", "Volume")
+            .forEach { description ->
+                val bounds = onNodeWithContentDescription(description)
+                    .assertIsDisplayed()
+                    .getBoundsInRoot()
+                assertTrue(bounds.left >= 0.dp, "$description clipped on left: $bounds")
+                assertTrue(bounds.right <= 958.dp, "$description clipped on right: $bounds")
+            }
+
+        val repeatBounds = onNodeWithContentDescription("Repeat off").getBoundsInRoot()
+        val volumeBounds = onNodeWithContentDescription("Volume").getBoundsInRoot()
+        assertTrue(
+            repeatBounds.right < volumeBounds.left,
+            "Repeat button ($repeatBounds) overlapped or clipped into Volume ($volumeBounds)",
+        )
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

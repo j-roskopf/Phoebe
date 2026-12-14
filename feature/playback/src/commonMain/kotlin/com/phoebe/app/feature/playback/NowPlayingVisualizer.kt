@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -248,6 +249,7 @@ fun VisualizerPresetButton(
     selected: NowPlayingVisualizerPreset,
     onSelected: (NowPlayingVisualizerPreset) -> Unit,
     modifier: Modifier = Modifier,
+    buttonSize: Dp = 44.dp,
 ) {
     var expanded by remember { mutableStateOf(false) }
     SuppressVisualizerHtmlOverlay(expanded)
@@ -256,6 +258,7 @@ fun VisualizerPresetButton(
             description = "Visualizer",
             onClick = { expanded = true },
             active = selected.isVisualizer,
+            buttonSize = buttonSize,
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             visualizerQuickChoices().forEach { preset ->
@@ -299,10 +302,11 @@ private fun VisualizerIconButton(
     active: Boolean,
     modifier: Modifier = Modifier,
     icon: PhoebeIcon = PhoebeIcon.Visualizer,
+    buttonSize: Dp = 44.dp,
 ) {
     Box(
         modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(RoundedCornerShape(999.dp))
             .background(if (active) PhoebeUi.accent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable(onClick = onClick)
