@@ -206,18 +206,18 @@ jobs:
 
   ios-build:
     name: iOS build
-    # Compose 1.11 links UIViewLayoutRegion (iOS 26 SDK); Xcode 16.x only supports deployment targets up to 18.5.
-    runs-on: macos-26
+    # App Store Connect requires iOS 27 SDK (Xcode 27+) starting April 2027.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26
+      - name: Select Xcode 27
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26'
+          xcode-version: '27'
 
       - name: Install projectM deps
         run: brew install cmake glm
