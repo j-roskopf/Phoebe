@@ -157,6 +157,8 @@ private external fun butterchurnNewHostId(): String
           try { audioCtx.resume && audioCtx.resume(); } catch (e) {}
         };
         resume();
+        // Removed in butterchurnStop: one unreleased listener per mount piles up,
+        // and every one of them resumes the context on every tap.
         window.addEventListener('pointerdown', resume, { once: false });
 
         const visualizer = Butterchurn.createVisualizer(audioCtx, canvas, {
@@ -164,7 +166,14 @@ private external fun butterchurnNewHostId(): String
           height: cssH,
           pixelRatio: dpr
         });
-        const entry = { visualizer: visualizer, playing: false, connectedAudio: null };
+        const entry = {
+          visualizer: visualizer,
+          playing: false,
+          connectedAudio: null,
+          connectedNode: null,
+          canvas: canvas,
+          resume: resume
+        };
         g.__phoebeButterchurn[hostId] = entry;
 
         const connectRealAudio = () => {
@@ -209,6 +218,7 @@ private external fun butterchurnNewHostId(): String
             try { liveEq.context && liveEq.context.resume && liveEq.context.resume(); } catch (e) {}
             visualizer.connectAudio(liveEq.gain);
             entry.connectedAudio = audio;
+            entry.connectedNode = liveEq.gain;
           } catch (e) {
             console.warn('butterchurn connectAudio failed', e);
           }
@@ -245,9 +255,34 @@ private external fun butterchurnEnsureStarted(
     (hostId) => {
       try {
         const g = globalThis;
+        const entry = g.__phoebeButterchurn && g.__phoebeButterchurn[hostId];
+        // Deleting the registry entry is what stops the rAF loop — it re-reads the
+        // entry every frame — so do that first, then release what the entry owned.
         if (g.__phoebeButterchurn) delete g.__phoebeButterchurn[hostId];
-        const el = document.getElementById(hostId);
-        if (el) el.remove();
+        if (entry) {
+          if (entry.resume) {
+            try { window.removeEventListener('pointerdown', entry.resume); } catch (e) {}
+          }
+          if (entry.visualizer && entry.connectedNode && typeof entry.visualizer.disconnectAudio === 'function') {
+            try { entry.visualizer.disconnectAudio(entry.connectedNode); } catch (e) {}
+          }
+          entry.visualizer = null;
+          entry.connectRealAudio = null;
+          entry.connectedAudio = null;
+          entry.connectedNode = null;
+        }
+        const el = (entry && entry.canvas) || document.getElementById(hostId);
+        if (el) {
+          // Browsers cap live WebGL contexts (~16) and drop the oldest when the cap
+          // is hit, so GC alone is too late: churning through visualizer mounts would
+          // start killing contexts that are still on screen.
+          try {
+            const gl = el.getContext('webgl2') || el.getContext('webgl');
+            const lose = gl && gl.getExtension('WEBGL_lose_context');
+            if (lose) lose.loseContext();
+          } catch (e) {}
+          el.remove();
+        }
       } catch (e) {}
     }
     """,

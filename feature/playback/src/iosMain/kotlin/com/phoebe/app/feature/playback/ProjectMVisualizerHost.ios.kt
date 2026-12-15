@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.interop.UIKitView
 import com.phoebe.app.platform.PhoebeLog
 import com.phoebe.app.player.IosProjectMNativeBridge
+import com.phoebe.app.player.IosProjectMNativeViewFactory
 import com.phoebe.app.player.VisualizerPcmBus
 import com.phoebe.app.player.VisualizerPcmSink
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -70,21 +71,26 @@ actual fun ProjectMVisualizerHost(
     // While the mobile sheet is collapsed/animating, that layout is still full-bleed
     // artwork bounds — mounting a native host there paints a black UIView over the
     // mini-player chrome. Keep a Compose placeholder until rendering is live.
-    val suspended = suspendRendering || VisualizerHtmlOverlayGate.isSuppressed
+    //
+    // Compose popups (preset menu, equalizer) deliberately do *not* unmount: they
+    // only need the GL loop frozen, which ProjectMIosOverlayGate does imperatively.
+    // Tearing the host down for them meant a projectm_create + shader compile on
+    // every menu dismiss, and left a black flash where the last frame should hold.
+    val suspended = suspendRendering
 
     DisposableEffect(Unit) {
         ProjectMHostGate.reset()
         VisualizerPcmBus.addSink(pcmSink)
         onDispose {
             VisualizerPcmBus.removeSink(pcmSink)
-            hostView?.let { ProjectMIosOverlayGate.unregister(it) }
+            hostView?.let { releaseProjectMHost(factory, it) }
             hostView = null
         }
     }
 
     DisposableEffect(suspended) {
         if (suspended) {
-            hostView?.let { ProjectMIosOverlayGate.unregister(it) }
+            hostView?.let { releaseProjectMHost(factory, it) }
             hostView = null
         }
         onDispose { }
@@ -103,7 +109,8 @@ actual fun ProjectMVisualizerHost(
                 presetData = presetDataState.value,
                 locked = lockedState.value,
                 playing = playingState.value,
-                suspended = false,
+                // A popup may already be open when the host mounts.
+                suspended = VisualizerHtmlOverlayGate.isSuppressed,
             )
             hostView = view
             ProjectMIosOverlayGate.register(view)
@@ -125,10 +132,29 @@ actual fun ProjectMVisualizerHost(
                 presetData = presetDataState.value,
                 locked = lockedState.value,
                 playing = playingState.value,
-                suspended = false,
+                // Must mirror the gate: hardcoding false here resumed the render
+                // loop on any recomposition that happened while a menu was open.
+                suspended = VisualizerHtmlOverlayGate.isSuppressed,
             )
         },
+        onRelease = { view ->
+            releaseProjectMHost(factory, view)
+            if (hostView === view) hostView = null
+        },
     )
+}
+
+/**
+ * Free the native host's GL context, FBOs and projectM instance now.
+ *
+ * Dropping the Kotlin reference is not enough: UIKit can outlive it, and until the
+ * host stops its CADisplayLink it keeps rendering projectM frames on the main
+ * thread. Idempotent — `shutdown` ignores repeat calls, so the overlapping release
+ * paths (dispose, suspend, UIKitView release) are safe.
+ */
+private fun releaseProjectMHost(factory: IosProjectMNativeViewFactory, view: UIView) {
+    ProjectMIosOverlayGate.unregister(view)
+    factory.teardown(view)
 }
 
 internal object ProjectMIosOverlayGate {

@@ -16,6 +16,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)addPcmSamples:(const float *)samples count:(NSInteger)count channels:(NSInteger)channels;
 - (BOOL)isNativeReady;
 
+/// Stop the render loop and free the GL context + projectM instance. Idempotent,
+/// and permanent — the view is inert afterwards. Callers must invoke this when the
+/// host leaves the view hierarchy; `dealloc` alone is not a reliable teardown point
+/// for a view that UIKit may still be holding in an autorelease pool.
+- (void)shutdown;
+
 @end
 
 NS_ASSUME_NONNULL_END
