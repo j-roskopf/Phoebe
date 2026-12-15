@@ -265,6 +265,44 @@ The Windows job should:
 3. Sign the MSI with Azure Artifact Signing.
 4. Upload the signed MSI to the draft GitHub Release.
 
+## iOS TestFlight Distribution (Recommended)
+
+The release workflow automatically uploads Release iOS builds to TestFlight using Xcode Cloud Signing when these three App Store Connect API Key secrets are set:
+
+- `APP_STORE_CONNECT_API_KEY_ID`: Key ID from App Store Connect (for example `2X9R4HXF34`)
+- `APP_STORE_CONNECT_ISSUER_ID`: Issuer ID UUID from App Store Connect
+- `APP_STORE_CONNECT_API_KEY_P8`: The full text of the downloaded `AuthKey_<KEY_ID>.p8` file (base64-encoded also works)
+
+It reuses your existing `APPLE_TEAM_ID` secret (defaulting to `LVCF4PVSY3`). You do **not** need to export `.p12` certificates or download `.mobileprovision` files for TestFlight CI uploads.
+
+### 1. Register App ID And Create App In App Store Connect
+
+1. Open [Apple Developer Identifiers](https://developer.apple.com/account/resources/identifiers/list) and make sure an App ID exists for `com.joetr.phoebe`.
+2. Open [App Store Connect](https://appstoreconnect.apple.com/) -> **Apps** -> `+` -> **New App**:
+   - Platform: **iOS**
+   - Name: **Phoebe**
+   - Bundle ID: `com.joetr.phoebe`
+   - SKU: `com.joetr.phoebe`
+
+### 2. Create An App Store Connect API Key
+
+1. Open [App Store Connect](https://appstoreconnect.apple.com/) -> **Users and Access** -> **Integrations** -> **App Store Connect API** -> **Team Keys**.
+2. Click `+` (Generate API Key).
+3. Name it `Phoebe GitHub TestFlight` and choose **Admin** (required for Xcode Cloud Signing to manage distribution certificates and profiles automatically).
+4. Download the `.p8` file (Apple only lets you download it once).
+5. Copy the **Issuer ID** and **Key ID**, and add all three secrets in GitHub:
+   - `APP_STORE_CONNECT_API_KEY_ID`
+   - `APP_STORE_CONNECT_ISSUER_ID`
+   - `APP_STORE_CONNECT_API_KEY_P8` (paste the full `.p8` contents, including `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----`)
+
+### 3. Local One-Command Upload (Optional)
+
+You can also archive and upload directly from your Mac:
+
+```sh
+./scripts/upload-ios-testflight.sh
+```
+
 ## iOS IPA Signing (Optional)
 
 If you have a paid Apple Developer Plan and want the release CI to automatically generate a signed `.ipa` file that you can drag and drop onto your phone from Finder, add these GitHub secrets:

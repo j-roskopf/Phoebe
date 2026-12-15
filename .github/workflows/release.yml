@@ -809,11 +809,29 @@ jobs:
       - name: Update iOS version info
         shell: bash
         run: |
-          plutil -replace CFBundleShortVersionString -string "${VERSION}" iosApp/iosApp/Info.plist
+          # App Store Connect rejects leading zeros in CFBundleShortVersionString segments (e.g. 2026.0105.0905).
+          ios_short_version="$(echo "${VERSION}" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 }')"
+          echo "Setting iOS CFBundleShortVersionString=${ios_short_version} and CFBundleVersion=${VERSION_CODE}"
+          plutil -replace CFBundleShortVersionString -string "${ios_short_version}" iosApp/iosApp/Info.plist
           plutil -replace CFBundleVersion -string "${VERSION_CODE}" iosApp/iosApp/Info.plist
         env:
           VERSION: ${{ needs.version.outputs.version }}
           VERSION_CODE: ${{ needs.version.outputs.version_code }}
+
+      - name: Check TestFlight upload configuration
+        shell: bash
+        run: |
+          if [[ -n "${APP_STORE_CONNECT_API_KEY_ID}" && -n "${APP_STORE_CONNECT_ISSUER_ID}" && -n "${APP_STORE_CONNECT_API_KEY_P8}" ]]; then
+            echo "App Store Connect API secrets configured. Will upload Release archive to TestFlight."
+            echo "UPLOAD_TESTFLIGHT=true" >> "${GITHUB_ENV}"
+          else
+            echo "::notice::App Store Connect API secrets not configured; skipping TestFlight upload."
+            echo "UPLOAD_TESTFLIGHT=false" >> "${GITHUB_ENV}"
+          fi
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
 
       - name: Set up iOS code signing and profiles
         shell: bash
@@ -918,6 +936,29 @@ jobs:
             fi
             mkdir -p release-artifacts
             cp "${ipa_path}" "release-artifacts/Phoebe-${VERSION}.ipa"
+          elif [[ "${UPLOAD_TESTFLIGHT}" == "true" ]]; then
+            echo "Archiving iOS App for TestFlight cloud signing and unsigned IPA packaging..."
+            xcodebuild \
+              -project iosApp/iosApp.xcodeproj \
+              -scheme iosApp \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath "${RUNNER_TEMP}/ios-release-derived" \
+              -archivePath "${RUNNER_TEMP}/iosApp.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              archive
+
+            app_path="$(find "${RUNNER_TEMP}/iosApp.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+            if [[ -z "${app_path}" ]]; then
+              echo "::error::Could not find archived iOS app"
+              exit 1
+            fi
+            mkdir -p Payload
+            cp -R "${app_path}" Payload/
+            mkdir -p release-artifacts
+            zip -r "release-artifacts/Phoebe-${VERSION}.ipa" Payload
+            rm -rf Payload
           else
             echo "Building unsigned iOS App..."
             xcodebuild \
@@ -943,6 +984,45 @@ jobs:
           fi
         env:
           VERSION: ${{ needs.version.outputs.version }}
+
+      - name: Upload iOS build to TestFlight
+        if: env.UPLOAD_TESTFLIGHT == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          key_dir="${RUNNER_TEMP}/asc-keys"
+          mkdir -p "${key_dir}"
+          asc_key_path="${key_dir}/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          cleanup() {
+            rm -f "${asc_key_path}"
+          }
+          trap cleanup EXIT
+
+          if [[ "${APP_STORE_CONNECT_API_KEY_P8}" == *"-----BEGIN PRIVATE KEY-----"* ]]; then
+            printf '%s\n' "${APP_STORE_CONNECT_API_KEY_P8}" > "${asc_key_path}"
+          else
+            printf '%s' "${APP_STORE_CONNECT_API_KEY_P8}" | base64 --decode > "${asc_key_path}"
+          fi
+          chmod 600 "${asc_key_path}"
+
+          team_id="${APPLE_TEAM_ID:-LVCF4PVSY3}"
+          export_options="${RUNNER_TEMP}/ExportOptions-TestFlight.plist"
+          cp iosApp/Configuration/ExportOptions-TestFlight.plist "${export_options}"
+          plutil -replace teamID -string "${team_id}" "${export_options}"
+
+          xcodebuild -exportArchive \
+            -archivePath "${RUNNER_TEMP}/iosApp.xcarchive" \
+            -exportPath "${RUNNER_TEMP}/testflight-export" \
+            -exportOptionsPlist "${export_options}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${asc_key_path}" \
+            -authenticationKeyID "${APP_STORE_CONNECT_API_KEY_ID}" \
+            -authenticationKeyIssuerID "${APP_STORE_CONNECT_ISSUER_ID}"
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
 
       - name: Upload iOS artifacts
         uses: actions/upload-artifact@v4

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557BA273AAA24004C7B11 /* Assets.xcassets */; };
+		PV01BF042600AC8F00CF470E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = PV01FR032600AC8F00CF470E /* PrivacyInfo.xcprivacy */; };
 		058557D9273AAEEB004C7B11 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 058557D8273AAEEB004C7B11 /* Preview Assets.xcassets */; };
 		2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2152FB032600AC8F00CF470E /* iOSApp.swift */; };
 		CP01CP042600AC8F00CF470E /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CP01CP032600AC8F00CF470E /* CarPlaySceneDelegate.swift */; };
@@ -34,6 +35,7 @@
 		7555FF7B242A565900829871 /* Phoebe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Phoebe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7555FF82242A565900829871 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		7555FF8C242A565B00829871 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		PV01FR032600AC8F00CF470E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AB3632DC29227652001CCB65 /* Config.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		DBG0A1B2C3D4E5F60718293A /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		REL0A1B2C3D4E5F60718293A /* Release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
@@ -83,6 +85,7 @@
 				CP01CP032600AC8F00CF470E /* CarPlaySceneDelegate.swift */,
 				7555FF82242A565900829871 /* ContentView.swift */,
 				7555FF8C242A565B00829871 /* Info.plist */,
+				PV01FR032600AC8F00CF470E /* PrivacyInfo.xcprivacy */,
 				CP01EN032600AC8F00CF470E /* iosApp.entitlements */,
 				CP02CA032600AC8F00CF470E /* IosCastCoordinator.swift */,
 				2152FB032600AC8F00CF470E /* iOSApp.swift */,
@@ -175,6 +178,7 @@
 			files = (
 				058557D9273AAEEB004C7B11 /* Preview Assets.xcassets in Resources */,
 				058557BB273AAA24004C7B11 /* Assets.xcassets in Resources */,
+				PV01BF042600AC8F00CF470E /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -237,11 +241,11 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/.google-cast-resources.stamp",
+				"$(DERIVED_FILE_DIR)/google-cast-resources.stamp",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nRESOURCE_DIR=\"$SRCROOT/Vendor/GoogleCastSDK/Resources\"\nDEST_DIR=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nif [ -d \"$RESOURCE_DIR\" ]; then\n  mkdir -p \"$DEST_DIR\"\n  for bundle in \"$RESOURCE_DIR\"/*.bundle; do\n    [ -e \"$bundle\" ] || continue\n    cp -R \"$bundle\" \"$DEST_DIR\"\n  done\n  touch \"$DEST_DIR/.google-cast-resources.stamp\"\nelse\n  echo \"Google Cast resources not installed at $RESOURCE_DIR. Run scripts/install-ios-google-cast-sdk.sh.\"\nfi\n";
+			shellScript = "set -e\nRESOURCE_DIR=\"$SRCROOT/Vendor/GoogleCastSDK/Resources\"\nDEST_DIR=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nSTAMP_FILE=\"$DERIVED_FILE_DIR/google-cast-resources.stamp\"\nmkdir -p \"$DERIVED_FILE_DIR\"\nif [ -d \"$RESOURCE_DIR\" ]; then\n  mkdir -p \"$DEST_DIR\"\n  for bundle in \"$RESOURCE_DIR\"/*.bundle; do\n    [ -e \"$bundle\" ] || continue\n    cp -R \"$bundle\" \"$DEST_DIR\"\n  done\n  touch \"$STAMP_FILE\"\nelse\n  echo \"Google Cast resources not installed at $RESOURCE_DIR. Run scripts/install-ios-google-cast-sdk.sh.\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -459,7 +463,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "\"iosApp/Preview Content\"";
 				DEVELOPMENT_TEAM = "${TEAM_ID}";
-				ENABLE_PREVIEWS = YES;
+				ENABLE_PREVIEWS = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
