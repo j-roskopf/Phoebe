@@ -170,6 +170,7 @@ private external fun butterchurnNewHostId(): String
           visualizer: visualizer,
           playing: false,
           connectedAudio: null,
+          connectedNode: null,
           canvas: canvas,
           resume: resume
         };
@@ -217,6 +218,7 @@ private external fun butterchurnNewHostId(): String
             try { liveEq.context && liveEq.context.resume && liveEq.context.resume(); } catch (e) {}
             visualizer.connectAudio(liveEq.gain);
             entry.connectedAudio = audio;
+            entry.connectedNode = liveEq.gain;
           } catch (e) {
             console.warn('butterchurn connectAudio failed', e);
           }
@@ -261,12 +263,13 @@ private external fun butterchurnEnsureStarted(
           if (entry.resume) {
             try { window.removeEventListener('pointerdown', entry.resume); } catch (e) {}
           }
-          if (entry.visualizer && typeof entry.visualizer.disconnectAudio === 'function') {
-            try { entry.visualizer.disconnectAudio(); } catch (e) {}
+          if (entry.visualizer && entry.connectedNode && typeof entry.visualizer.disconnectAudio === 'function') {
+            try { entry.visualizer.disconnectAudio(entry.connectedNode); } catch (e) {}
           }
           entry.visualizer = null;
           entry.connectRealAudio = null;
           entry.connectedAudio = null;
+          entry.connectedNode = null;
         }
         const el = (entry && entry.canvas) || document.getElementById(hostId);
         if (el) {
