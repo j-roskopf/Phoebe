@@ -1,5 +1,6 @@
 package com.phoebe.app.feature.playback
 
+import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.view.ViewGroup
@@ -15,6 +16,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.phoebe.app.platform.PhoebeLog
 import com.phoebe.app.player.VisualizerPcmBus
 import com.phoebe.app.player.VisualizerPcmSink
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -66,7 +69,7 @@ actual fun ProjectMVisualizerHost(
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
-            GLSurfaceView(context).apply {
+            ProjectMGlSurfaceView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -78,6 +81,7 @@ actual fun ProjectMVisualizerHost(
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                 // Keep the last frame when the view pauses instead of tearing down GL.
                 preserveEGLContextOnPause = true
+                onDetach = { renderer.destroyNativeOnGlThread(this) }
                 renderer.attach(this)
             }
         },
@@ -89,6 +93,23 @@ actual fun ProjectMVisualizerHost(
             }
         },
     )
+}
+
+/**
+ * [GLSurfaceView.onDetachedFromWindow] exits the GL thread and drops whatever is
+ * still on its event queue, so a `queueEvent { nativeDestroy() }` posted from
+ * Compose disposal — which runs after the view is detached — never executed and the
+ * projectM instance leaked for the life of the process. Destroy on detach instead,
+ * while the GL thread is still alive to run the work.
+ */
+private class ProjectMGlSurfaceView(context: Context) : GLSurfaceView(context) {
+    var onDetach: (() -> Unit)? = null
+
+    override fun onDetachedFromWindow() {
+        onDetach?.invoke()
+        onDetach = null
+        super.onDetachedFromWindow()
+    }
 }
 
 private class ProjectMAndroidRenderer : GLSurfaceView.Renderer, VisualizerPcmSink {
@@ -156,10 +177,36 @@ private class ProjectMAndroidRenderer : GLSurfaceView.Renderer, VisualizerPcmSin
 
     fun dispose() {
         VisualizerPcmBus.removeSink(this)
-        surface?.queueEvent {
-            val ptr = handle.getAndSet(0L)
-            if (ptr != 0L) runCatching { ProjectMNative.nativeDestroy(ptr) }
+        // ProjectMGlSurfaceView normally destroys the handle on detach; this covers
+        // a host that never made it into a window, and drops the view reference so the
+        // remembered renderer cannot keep it alive.
+        surface?.let { destroyNativeOnGlThread(it) }
+        surface = null
+    }
+
+    /**
+     * Free the projectM instance on the GL thread and wait for it.
+     *
+     * Must run while the GL thread is alive — see [ProjectMGlSurfaceView]. The wait is
+     * bounded because this is called from the main thread during detach: a paused GL
+     * thread still drains its event queue before blocking, so in practice this returns
+     * within a frame.
+     */
+    fun destroyNativeOnGlThread(view: GLSurfaceView) {
+        if (handle.get() == 0L) return
+        val done = CountDownLatch(1)
+        view.queueEvent {
+            destroyNativeHandle()
+            done.countDown()
         }
+        if (!done.await(GlDestroyTimeoutMs, TimeUnit.MILLISECONDS)) {
+            PhoebeLog.d("ProjectM") { "GL-thread projectM destroy timed out — handle may leak" }
+        }
+    }
+
+    private fun destroyNativeHandle() {
+        val ptr = handle.getAndSet(0L)
+        if (ptr != 0L) runCatching { ProjectMNative.nativeDestroy(ptr) }
     }
 
     override fun onPcm(samples: FloatArray, channels: Int, sampleRateHz: Float) {
@@ -182,6 +229,10 @@ private class ProjectMAndroidRenderer : GLSurfaceView.Renderer, VisualizerPcmSin
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         if (!ProjectMNative.isAvailable()) return
+        // A fresh EGL context invalidates any previous instance (lost context, or a
+        // detach/re-attach). Free it before the replacement allocates GL names of its
+        // own, or the old handle is overwritten and leaked.
+        destroyNativeHandle()
         val ptr = runCatching { ProjectMNative.nativeCreate() }.getOrDefault(0L)
         if (ptr == 0L) {
             PhoebeLog.d("ProjectM") { "nativeCreate failed on Android GLES" }
@@ -262,3 +313,5 @@ private class ProjectMAndroidRenderer : GLSurfaceView.Renderer, VisualizerPcmSin
         surface?.requestRender()
     }
 }
+
+private const val GlDestroyTimeoutMs = 750L

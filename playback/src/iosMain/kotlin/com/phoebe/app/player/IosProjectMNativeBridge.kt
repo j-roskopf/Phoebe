@@ -24,6 +24,14 @@ interface IosProjectMNativeViewFactory {
 
     fun setSuspended(view: UIView, suspended: Boolean)
 
+    /**
+     * Stop the render loop and free the GL context + projectM instance for [view].
+     * Must be called when the host leaves composition: the native view can outlive
+     * its Kotlin reference, and dropping the reference alone leaves projectM
+     * rendering on the main thread.
+     */
+    fun teardown(view: UIView)
+
     fun isNativeReady(view: UIView): Boolean
 }
 

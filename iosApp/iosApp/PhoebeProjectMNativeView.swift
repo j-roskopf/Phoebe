@@ -59,6 +59,10 @@ final class PhoebeProjectMNativeViewFactory: NSObject, IosProjectMNativeViewFact
         (view as? PhoebeProjectMHostView)?.setSuspended(suspended)
     }
 
+    func teardown(view: UIView) {
+        (view as? PhoebeProjectMHostView)?.shutdown()
+    }
+
     func isNativeReady(view: UIView) -> Bool {
         (view as? PhoebeProjectMHostView)?.isNativeReady() ?? false
     }

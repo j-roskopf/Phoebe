@@ -14,9 +14,12 @@
 
 #include <projectM-4/projectM.h>
 
+@class PhoebeDisplayLinkProxy;
+
 @interface PhoebeProjectMHostView ()
 @property (nonatomic, strong) EAGLContext *glContext;
 @property (nonatomic, strong) CADisplayLink *displayLink;
+@property (nonatomic, strong, nullable) PhoebeDisplayLinkProxy *displayLinkProxy;
 @property (nonatomic, assign) GLuint drawableFramebuffer;
 @property (nonatomic, assign) GLuint colorRenderbuffer;
 @property (nonatomic, assign) GLuint offscreenFramebuffer;
@@ -36,6 +39,37 @@
 @property (nonatomic, copy, nullable) NSString *loadedPath;
 @property (nonatomic, copy, nullable) NSString *loadedData;
 @property (nonatomic, assign) NSInteger frameCount;
+@property (nonatomic, assign) BOOL shutdownComplete;
+@property (nonatomic, assign) BOOL appBackgrounded;
+@property (nonatomic, assign) BOOL detached;
+- (void)onDisplayLink:(CADisplayLink *)link;
+@end
+
+/**
+ * CADisplayLink retains its target, and the run loop retains the link. Targeting
+ * the host view directly therefore makes the view immortal: `dealloc` — the only
+ * place that invalidated the link and called `projectm_destroy` — could never run,
+ * so every host that left composition kept rendering projectM at 24fps on the main
+ * thread for the rest of the process. Switching presets a few times stacked up
+ * several of those and dragged the whole app down. Hold the view weakly instead.
+ */
+@interface PhoebeDisplayLinkProxy : NSObject
+@property (nonatomic, weak, nullable) PhoebeProjectMHostView *target;
+@end
+
+@implementation PhoebeDisplayLinkProxy
+
+- (void)onDisplayLink:(CADisplayLink *)link {
+    PhoebeProjectMHostView *target = self.target;
+    if (target == nil) {
+        // The host went away without a shutdown — stop the loop rather than
+        // leaving an orphaned link ticking on the main run loop.
+        [link invalidate];
+        return;
+    }
+    [target onDisplayLink:link];
+}
+
 @end
 
 @implementation PhoebeProjectMHostView {
@@ -77,6 +111,11 @@ static void PhoebeClearGlErrors(const char *tag) {
     self.suspended = NO;
     self.locked = NO;
     self.drawableReady = NO;
+    self.shutdownComplete = NO;
+    self.appBackgrounded =
+        UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
+    // Nothing renders until UIKit hands us a window — see didMoveToWindow.
+    self.detached = YES;
     self.bufferWidth = 0;
     self.bufferHeight = 0;
     self.drawableFramebuffer = 0;
@@ -99,39 +138,95 @@ static void PhoebeClearGlErrors(const char *tag) {
         return self;
     }
 
-    self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLink:)];
+    self.displayLinkProxy = [[PhoebeDisplayLinkProxy alloc] init];
+    self.displayLinkProxy.target = self;
+    self.displayLink = [CADisplayLink displayLinkWithTarget:self.displayLinkProxy
+                                                   selector:@selector(onDisplayLink:)];
     self.displayLink.preferredFramesPerSecond = 24;
     [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     [self applyPaused];
+
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self
+               selector:@selector(onAppBackground:)
+                   name:UIApplicationDidEnterBackgroundNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(onAppForeground:)
+                   name:UIApplicationWillEnterForegroundNotification
+                 object:nil];
+
     NSLog(@"[ProjectM] CAEAGLLayer host ready");
     return self;
 }
 
 - (void)dealloc {
+    [self shutdown];
+}
+
+- (void)shutdown {
+    if (self.shutdownComplete) return;
+    self.shutdownComplete = YES;
+
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+
     [self.displayLink invalidate];
     self.displayLink = nil;
+    self.displayLinkProxy.target = nil;
+    self.displayLinkProxy = nil;
+
+    @synchronized (self) {
+        _pendingPcm.clear();
+        _pendingPcm.shrink_to_fit();
+    }
+
     if (self.glContext) {
+        EAGLContext *previous = EAGLContext.currentContext;
         [EAGLContext setCurrentContext:self.glContext];
         [self destroyTargets];
         if (self.projectM) {
             projectm_destroy(self.projectM);
             self.projectM = NULL;
         }
-        [EAGLContext setCurrentContext:nil];
+        glFlush();
+        [EAGLContext setCurrentContext:(previous == self.glContext ? nil : previous)];
+        self.glContext = nil;
+    }
+    self.created = NO;
+    NSLog(@"[ProjectM] host shutdown — display link and projectM released");
+}
+
+- (void)onAppBackground:(NSNotification *)note {
+    self.appBackgrounded = YES;
+    [self applyPaused];
+    // GLES commands must not be in flight when the app suspends.
+    if (self.glContext && [EAGLContext setCurrentContext:self.glContext]) {
+        glFinish();
     }
 }
 
+- (void)onAppForeground:(NSNotification *)note {
+    self.appBackgrounded = NO;
+    [self applyPaused];
+}
+
 - (BOOL)isNativeReady {
-    return !self.createFailed && self.glContext != nil;
+    return !self.createFailed && !self.shutdownComplete && self.glContext != nil;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if (self.shutdownComplete) return;
     [self ensureTargets];
 }
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    if (self.shutdownComplete) return;
+    // Leaving the hierarchy without an explicit shutdown (a path we do not expect,
+    // but cheap to defend) must not leave projectM rendering into a dead drawable.
+    self.detached = self.window == nil;
+    [self applyPaused];
     if (self.window != nil) {
         [self setNeedsLayout];
         [self layoutIfNeeded];
@@ -169,7 +264,7 @@ static void PhoebeClearGlErrors(const char *tag) {
 }
 
 - (void)addPcmSamples:(const float *)samples count:(NSInteger)count channels:(NSInteger)channels {
-    if (!self.playing || samples == NULL || count <= 0) return;
+    if (self.shutdownComplete || !self.playing || samples == NULL || count <= 0) return;
     // Called from the audio processing tap; serialize against drainPcm on the
     // CADisplayLink/render thread so the pending buffer can't be mutated mid-read.
     @synchronized (self) {
@@ -179,11 +274,20 @@ static void PhoebeClearGlErrors(const char *tag) {
 }
 
 - (void)applyPaused {
-    self.displayLink.paused = self.suspended || !self.playing || self.createFailed || self.displayLink == nil;
+    self.displayLink.paused = [self shouldHoldFrames];
+}
+
+- (BOOL)shouldHoldFrames {
+    return self.suspended ||
+        !self.playing ||
+        self.createFailed ||
+        self.shutdownComplete ||
+        self.appBackgrounded ||
+        self.detached;
 }
 
 - (void)onDisplayLink:(CADisplayLink *)link {
-    if (self.suspended || !self.playing || self.createFailed) return;
+    if ([self shouldHoldFrames]) return;
     [self renderFrame];
 }
 
@@ -214,7 +318,11 @@ static void PhoebeClearGlErrors(const char *tag) {
 }
 
 - (void)ensureTargets {
-    if (self.createFailed || !self.glContext || self.bounds.size.width < 1 || self.bounds.size.height < 1) {
+    if (self.shutdownComplete ||
+        self.createFailed ||
+        !self.glContext ||
+        self.bounds.size.width < 1 ||
+        self.bounds.size.height < 1) {
         return;
     }
     if (![EAGLContext setCurrentContext:self.glContext]) return;
@@ -326,7 +434,7 @@ static void PhoebeClearGlErrors(const char *tag) {
 }
 
 - (void)ensureProjectM {
-    if (self.created || self.createFailed) return;
+    if (self.created || self.createFailed || self.shutdownComplete) return;
     self.created = YES;
     self.projectM = projectm_create();
     if (!self.projectM) {
@@ -383,6 +491,7 @@ static void PhoebeClearGlErrors(const char *tag) {
 }
 
 - (void)renderFrame {
+    if (self.shutdownComplete) return;
     [self ensureTargets];
     if (!self.drawableReady || self.offscreenFramebuffer == 0 || self.drawableFramebuffer == 0) return;
     if (![EAGLContext setCurrentContext:self.glContext]) return;
