@@ -303,17 +303,17 @@ jobs:
   ios-package-playback-smoke:
     name: iOS package playback smoke
     if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'smoke')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26
+      - name: Select Xcode 27
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26'
+          xcode-version: '27'
 
       - name: Set up JDK
         uses: actions/setup-java@v4
