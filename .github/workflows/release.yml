@@ -765,17 +765,25 @@ jobs:
         with:
           xcode-version: '27'
 
+      - name: Report runner capacity
+        shell: bash
+        run: |
+          echo "cores: $(sysctl -n hw.ncpu)"
+          echo "memory: $(( $(sysctl -n hw.memsize) / 1024 / 1024 )) MiB"
+          echo "xcode: $(xcodebuild -version | head -1)"
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
 
+      # No cache-cleanup here: it prunes every build-cache entry the current build
+      # did not read, which stops the Kotlin klib cache ever accumulating between runs.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-          gradle-home-cache-cleanup: true
 
       - name: Cache Kotlin/Native toolchain
         uses: actions/cache@v4
@@ -798,11 +806,20 @@ jobs:
         shell: bash
         run: ./scripts/install-ios-google-cast-sdk.sh
 
+      - name: Cache projectM for iOS device
+        id: projectm-ios-cache
+        uses: actions/cache@v4
+        with:
+          path: native/projectm/ios-device
+          key: projectm-ios-device-${{ hashFiles('scripts/build-projectm.sh', 'native/projectm/patches/**') }}
+
       - name: Install projectM build deps
+        if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
         shell: bash
         run: brew install cmake glm
 
       - name: Build projectM for iOS device
+        if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
         shell: bash
         run: ./scripts/build-projectm.sh ios-device
 

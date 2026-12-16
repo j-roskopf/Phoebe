@@ -1,6 +1,6 @@
 package com.phoebe.app.updates
 
-import com.phoebe.app.platform.PhoebeBuildInfo
+import com.phoebe.app.buildinfo.PhoebeBuildInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get

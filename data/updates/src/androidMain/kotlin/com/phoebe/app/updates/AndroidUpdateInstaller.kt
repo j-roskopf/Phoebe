@@ -10,7 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.phoebe.app.AndroidContextHolder
-import com.phoebe.app.platform.PhoebeBuildInfo
+import com.phoebe.app.buildinfo.PhoebeBuildInfo
 import com.phoebe.app.platform.PhoebeLog
 import com.phoebe.app.platform.openExternalUrl
 import kotlinx.coroutines.Dispatchers
