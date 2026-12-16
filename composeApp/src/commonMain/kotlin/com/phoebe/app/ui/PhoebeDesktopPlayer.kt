@@ -23,8 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.phoebe.app.domain.AppScreen
 import com.phoebe.app.domain.JellyfinSyncMode
@@ -102,15 +104,17 @@ import com.phoebe.app.feature.settings.SettingsDesktopRoute
 import com.phoebe.app.feature.settings.SettingsCategory
 import com.phoebe.app.feature.settings.SettingsRouteActions
 import com.phoebe.app.feature.settings.SettingsRouteState
+import com.phoebe.app.platform.isDesktopPlatform
 import com.phoebe.app.platform.openExternalUrl
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 
-private const val DesktopSharedTransitionRetainMs = 400L
+private const val DesktopSharedTransitionRetainMs = 750L
 private const val DesktopShellRadialTintStrength = 0.72f
 private const val DesktopShellRadialTintRadius = 930f
+private val DesktopSidebarWidth = 236.dp
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -388,13 +392,19 @@ internal fun DesktopPlayer(
                         onToggleLocalFolder = onToggleLocalFolder,
                         onRefreshLibrary = onRefreshLibrary,
                         tintedBackgroundGradient = appSettings.tintedBackgroundGradient,
+                        compact = compact,
                         appUpdateState = shellState.updateState,
                         onInstallUpdate = browseActions.onInstallUpdate,
                         onOpenEventsDebugMenu = onOpenEventsDebugMenu,
                     )
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         Row(Modifier.weight(1f).fillMaxWidth()) {
-                            SharedTransitionLayout(Modifier.weight(1f).fillMaxHeight()) {
+                            SharedTransitionLayout(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clipToBounds(),
+                            ) {
                                 val sharedTransitionScope = this
                                 var previousDisplayRoutes by remember { mutableStateOf(displayRoutes) }
                                 var retainedSharedTransition by remember { mutableStateOf<Pair<PhoebeRoute, PhoebeRoute>?>(null) }
@@ -428,6 +438,18 @@ internal fun DesktopPlayer(
                                     activeSharedTransition?.let { (from, to) ->
                                         shouldUseDesktopSharedElements(from, to)
                                     } == true
+                                val opaqueSceneBackgrounds = !isDesktopPlatform()
+                                val sidebarWidthPx = with(LocalDensity.current) { DesktopSidebarWidth.toPx() }
+                                val sceneBackgroundModifier = if (opaqueSceneBackgrounds) {
+                                    Modifier.phoebeShellBackground(
+                                        tintedGradient = appSettings.tintedBackgroundGradient,
+                                        center = Offset(420f - sidebarWidthPx, 48f),
+                                        radius = DesktopShellRadialTintRadius,
+                                        radialTintStrength = DesktopShellRadialTintStrength,
+                                    )
+                                } else {
+                                    null
+                                }
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides sharedTransitionScope,
                                     LocalSharedElementTransitionsEnabled provides sharedElementsEnabled,
@@ -435,7 +457,9 @@ internal fun DesktopPlayer(
                                     PhoebeNavDisplay(
                                         backStack = displayRoutes,
                                         modifier = Modifier.fillMaxSize(),
-                                        animateTransitions = sharedElementsEnabled,
+                                        animateTransitions = opaqueSceneBackgrounds || sharedElementsEnabled,
+                                        opaqueSceneBackgrounds = opaqueSceneBackgrounds,
+                                        sceneBackgroundModifier = sceneBackgroundModifier,
                                         onBack = onPopDetail,
                                     ) { targetRoute ->
                                         val targetResolution = resolvePhoebeRoute(

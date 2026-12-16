@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -51,7 +52,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import com.phoebe.app.platform.isIosPlatform
 import kotlinx.coroutines.coroutineScope
@@ -104,6 +104,7 @@ fun PhoebeNavDisplay(
     modifier: Modifier = Modifier,
     animateTransitions: Boolean = true,
     opaqueSceneBackgrounds: Boolean = false,
+    sceneBackgroundModifier: Modifier? = null,
     onBack: () -> Unit,
     content: @Composable (PhoebeRoute) -> Unit,
 ) {
@@ -111,9 +112,11 @@ fun PhoebeNavDisplay(
         SwipeBackNavDisplay(
             backStack = backStack,
             modifier = modifier,
+            animateTransitions = animateTransitions,
             opaqueSceneBackgrounds = opaqueSceneBackgrounds,
+            sceneBackgroundModifier = sceneBackgroundModifier,
             onBack = onBack,
-            content = content
+            content = content,
         )
     } else {
         val transitionSpec: AnimatedContentTransitionScope<Scene<PhoebeRoute>>.() -> ContentTransform =
@@ -126,6 +129,7 @@ fun PhoebeNavDisplay(
             transitionSpec = transitionSpec,
             popTransitionSpec = popTransitionSpec,
             opaqueSceneBackgrounds = opaqueSceneBackgrounds,
+            sceneBackgroundModifier = sceneBackgroundModifier,
             onBack = onBack,
             content = content,
         )
@@ -139,6 +143,7 @@ private fun PredictiveBackNavDisplay(
     transitionSpec: AnimatedContentTransitionScope<Scene<PhoebeRoute>>.() -> ContentTransform,
     popTransitionSpec: AnimatedContentTransitionScope<Scene<PhoebeRoute>>.() -> ContentTransform,
     opaqueSceneBackgrounds: Boolean,
+    sceneBackgroundModifier: Modifier?,
     onBack: () -> Unit,
     content: @Composable (PhoebeRoute) -> Unit,
 ) {
@@ -150,7 +155,11 @@ private fun PredictiveBackNavDisplay(
         predictiveBackProgress = 0f
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) {
         if (predictiveBackActive && backStack.size > 1) {
             Box(
                 Modifier
@@ -162,7 +171,12 @@ private fun PredictiveBackNavDisplay(
                         scaleY = 0.98f + progress * 0.02f
                     },
             ) {
-                SwipeBackNavEntryContent(backStack[backStack.lastIndex - 1], opaqueSceneBackgrounds, content)
+                SwipeBackNavEntryContent(
+                    route = backStack[backStack.lastIndex - 1],
+                    opaqueSceneBackground = opaqueSceneBackgrounds,
+                    sceneBackgroundModifier = sceneBackgroundModifier,
+                    content = content,
+                )
             }
         }
 
@@ -184,32 +198,11 @@ private fun PredictiveBackNavDisplay(
             popTransitionSpec = popTransitionSpec,
             predictivePopTransitionSpec = { _ -> noPhoebeRouteContentTransform() },
             onBack = onBack,
-            entryProvider = entryProvider {
-                entry<PhoebeRoute.SignIn> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ServerPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.LibraryPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.Browse>(clazzContentKey = { "browse" }) { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.Collections> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.CollectionItems> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistSlugEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.AlbumDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistAlbumSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.SongDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.Lyrics> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.RecentlyAdded> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.PlayHistory> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.ArtistMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.AlbumMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.FavoritePlaylists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.FavoriteArtists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.FavoriteAlbums> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.PlaylistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.PlaylistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                entry<PhoebeRoute.Player> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-            },
+            entryProvider = phoebeNavEntryProvider(
+                opaqueSceneBackgrounds = opaqueSceneBackgrounds,
+                sceneBackgroundModifier = sceneBackgroundModifier,
+                content = content,
+            ),
         )
 
         PlatformBackHandler(
@@ -232,23 +225,30 @@ private fun PredictiveBackNavDisplay(
 }
 
 @Composable
-private fun SwipeBackNavDisplay(
+internal fun SwipeBackNavDisplay(
     backStack: List<PhoebeRoute>,
     modifier: Modifier = Modifier,
+    animateTransitions: Boolean = true,
     opaqueSceneBackgrounds: Boolean = false,
+    sceneBackgroundModifier: Modifier? = null,
     onBack: () -> Unit,
     content: @Composable (PhoebeRoute) -> Unit,
 ) {
     var swipePopInProgress by remember { mutableStateOf(false) }
-
-    LaunchedEffect(backStack) {
-        swipePopInProgress = false
-    }
-
     var isDragging by remember { mutableStateOf(false) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    LaunchedEffect(backStack) {
+        swipePopInProgress = false
+        isDragging = false
+        dragOffset = 0f
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) {
         val density = LocalDensity.current
         val screenWidthPx = with(density) { maxWidth.toPx() }
 
@@ -325,39 +325,48 @@ private fun SwipeBackNavDisplay(
                                 if (dragCompleted) {
                                     if (dragOffsetValue > screenWidthPx / 3f || (dragOffsetValue > minDragDistancePx && velocity > velocityThresholdPx)) {
                                         launch {
-                                            animate(
-                                                initialValue = dragOffsetValue,
-                                                targetValue = screenWidthPx
-                                            ) { value, _ ->
-                                                dragOffset = value
+                                            try {
+                                                animate(
+                                                    initialValue = dragOffsetValue,
+                                                    targetValue = screenWidthPx,
+                                                ) { value, _ ->
+                                                    dragOffset = value
+                                                }
+                                                swipePopInProgress = true
+                                                onBack()
+                                            } finally {
+                                                isDragging = false
+                                                dragOffset = 0f
                                             }
-                                            swipePopInProgress = true
-                                            onBack()
-                                            isDragging = false
-                                            dragOffset = 0f
                                         }
                                     } else {
                                         launch {
-                                            animate(
-                                                initialValue = dragOffsetValue,
-                                                targetValue = 0f
-                                            ) { value, _ ->
-                                                dragOffset = value
+                                            try {
+                                                animate(
+                                                    initialValue = dragOffsetValue,
+                                                    targetValue = 0f,
+                                                ) { value, _ ->
+                                                    dragOffset = value
+                                                }
+                                            } finally {
+                                                isDragging = false
+                                                dragOffset = 0f
                                             }
-                                            isDragging = false
-                                            dragOffset = 0f
                                         }
                                     }
                                 } else {
                                     launch {
-                                        animate(
-                                            initialValue = dragOffsetValue,
-                                            targetValue = 0f
-                                        ) { value, _ ->
-                                            dragOffset = value
+                                        try {
+                                            animate(
+                                                initialValue = dragOffsetValue,
+                                                targetValue = 0f,
+                                            ) { value, _ ->
+                                                dragOffset = value
+                                            }
+                                        } finally {
+                                            isDragging = false
+                                            dragOffset = 0f
                                         }
-                                        isDragging = false
-                                        dragOffset = 0f
                                     }
                                 }
                             }
@@ -381,7 +390,12 @@ private fun SwipeBackNavDisplay(
                         }
                 ) {
                     val prevRoute = backStack[backStack.size - 2]
-                    SwipeBackNavEntryContent(prevRoute, opaqueSceneBackgrounds, content)
+                    SwipeBackNavEntryContent(
+                        route = prevRoute,
+                        opaqueSceneBackground = opaqueSceneBackgrounds,
+                        sceneBackgroundModifier = sceneBackgroundModifier,
+                        content = content,
+                    )
 
                     // Dimming overlay
                     Box(
@@ -416,7 +430,7 @@ private fun SwipeBackNavDisplay(
                         }
                     }
             ) {
-                val animate = !swipePopInProgress
+                val animate = animateTransitions && !swipePopInProgress
                 val transitionSpec: AnimatedContentTransitionScope<Scene<PhoebeRoute>>.() -> ContentTransform =
                     if (animate) defaultTransitionSpec() else noPhoebeRouteTransition()
                 val popTransitionSpec: AnimatedContentTransitionScope<Scene<PhoebeRoute>>.() -> ContentTransform =
@@ -431,36 +445,46 @@ private fun SwipeBackNavDisplay(
                     popTransitionSpec = popTransitionSpec,
                     predictivePopTransitionSpec = predictivePopTransitionSpec,
                     onBack = onBack,
-                    entryProvider = entryProvider {
-                        entry<PhoebeRoute.SignIn> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ServerPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.LibraryPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.Browse>(clazzContentKey = { "browse" }) { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.Collections> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.CollectionItems> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistSlugEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.AlbumDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistAlbumSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.SongDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.Lyrics> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.RecentlyAdded> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.PlayHistory> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.ArtistMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.AlbumMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.FavoritePlaylists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.FavoriteArtists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.FavoriteAlbums> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.PlaylistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.PlaylistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                        entry<PhoebeRoute.Player> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, content) }
-                    },
+                    entryProvider = phoebeNavEntryProvider(
+                        opaqueSceneBackgrounds = opaqueSceneBackgrounds,
+                        sceneBackgroundModifier = sceneBackgroundModifier,
+                        content = content,
+                    ),
                 )
             }
         }
     }
+}
+
+private fun phoebeNavEntryProvider(
+    opaqueSceneBackgrounds: Boolean,
+    sceneBackgroundModifier: Modifier?,
+    content: @Composable (PhoebeRoute) -> Unit,
+) = entryProvider<PhoebeRoute> {
+    entry<PhoebeRoute.SignIn> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ServerPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.LibraryPicker> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.Browse>(clazzContentKey = { "browse" }) { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.Collections> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.CollectionItems> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistSlugEvents> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.AlbumDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistAlbumSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.SongDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.Lyrics> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.RecentlyAdded> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.PlayHistory> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.ArtistMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.AlbumMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.FavoritePlaylists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.FavoriteArtists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.FavoriteAlbums> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.PlaylistDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.PlaylistSlugDetail> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.Player> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
 }
 
 private fun noPhoebeRouteTransition():
@@ -475,6 +499,7 @@ private fun noPhoebeRouteContentTransform(): ContentTransform =
 private fun PhoebeNavEntryContent(
     route: PhoebeRoute,
     opaqueSceneBackground: Boolean,
+    sceneBackgroundModifier: Modifier?,
     content: @Composable (PhoebeRoute) -> Unit,
 ) {
     CompositionLocalProvider(
@@ -484,7 +509,7 @@ private fun PhoebeNavEntryContent(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(PhoebeUi.shellTop),
+                    .then(sceneBackgroundModifier ?: Modifier.background(PhoebeUi.shellTop)),
             ) {
                 content(route)
             }
@@ -498,13 +523,14 @@ private fun PhoebeNavEntryContent(
 private fun SwipeBackNavEntryContent(
     route: PhoebeRoute,
     opaqueSceneBackground: Boolean,
+    sceneBackgroundModifier: Modifier?,
     content: @Composable (PhoebeRoute) -> Unit,
 ) {
     if (opaqueSceneBackground) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(PhoebeUi.shellTop),
+                .then(sceneBackgroundModifier ?: Modifier.background(PhoebeUi.shellTop)),
         ) {
             content(route)
         }
