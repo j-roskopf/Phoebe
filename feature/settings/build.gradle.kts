@@ -6,6 +6,7 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
+                implementation(project(":core:build-info"))
                 implementation(project(":core:platform"))
                 implementation(project(":data:remote-control"))
                 implementation(project(":data:updates"))

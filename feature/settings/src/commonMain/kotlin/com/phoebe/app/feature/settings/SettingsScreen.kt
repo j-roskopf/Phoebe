@@ -86,7 +86,7 @@ import com.phoebe.app.domain.PlexSession
 import com.phoebe.app.domain.StreamingPolicySettings
 import com.phoebe.app.domain.StreamingQuality
 import com.phoebe.app.domain.providerLabel
-import com.phoebe.app.platform.PhoebeBuildInfo
+import com.phoebe.app.buildinfo.PhoebeBuildInfo
 import com.phoebe.app.platform.SecureCredentialAvailability
 import com.phoebe.app.platform.isDesktopPlatform
 import com.phoebe.app.platform.openExternalUrl

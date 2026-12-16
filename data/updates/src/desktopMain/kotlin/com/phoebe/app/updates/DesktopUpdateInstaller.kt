@@ -1,6 +1,6 @@
 package com.phoebe.app.updates
 
-import com.phoebe.app.platform.PhoebeBuildInfo
+import com.phoebe.app.buildinfo.PhoebeBuildInfo
 import com.phoebe.app.platform.openExternalUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

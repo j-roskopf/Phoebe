@@ -219,10 +219,19 @@ jobs:
         with:
           xcode-version: '27'
 
+      - name: Cache projectM for iOS simulator
+        id: projectm-ios-cache
+        uses: actions/cache@v4
+        with:
+          path: native/projectm/ios-sim
+          key: projectm-ios-sim-${{ hashFiles('scripts/build-projectm.sh', 'native/projectm/patches/**') }}
+
       - name: Install projectM deps
+        if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
         run: brew install cmake glm
 
       - name: Build projectM for iOS simulator
+        if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-projectm.sh ios-sim
 
       - name: Set up JDK
