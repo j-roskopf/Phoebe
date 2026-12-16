@@ -1,9 +1,13 @@
 name: Backend Production Config
 
 on:
-  pull_request:
-    branches:
-      - main
+  # pull_request_target is blocked by default on public repositories, while a
+  # pull_request trigger would run PR-modified workflow code with production
+  # secrets. workflow_run always executes this default-branch workflow definition.
+  workflow_run:
+    workflows: ["PR Checks"]
+    types:
+      - completed
   workflow_dispatch:
 
 permissions:
@@ -12,7 +16,10 @@ permissions:
 jobs:
   backend-production-config:
     name: Backend production config
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
