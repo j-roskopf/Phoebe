@@ -20,5 +20,11 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+        val desktopTest by getting {
+            dependencies {
+                implementation(libs.compose.ui.test.junit4)
+                implementation(compose.desktop.currentOs)
+            }
+        }
     }
 }
