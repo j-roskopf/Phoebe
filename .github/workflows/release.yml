@@ -792,6 +792,16 @@ jobs:
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties', 'settings.gradle.kts') }}
           restore-keys: konan-${{ runner.os }}-
 
+      # Opted in per-job rather than in gradle.properties: parallel execution starves
+      # the wall-clock-sensitive desktop tests on other jobs. This job compiles only.
+      # Written to Gradle user home because the build is driven by gradlew nested
+      # inside an Xcode build phase, so command-line flags are not reachable.
+      - name: Enable Gradle parallel execution
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.parallel=true" >> ~/.gradle/gradle.properties
+
       - name: Validate iOS release secrets
         shell: bash
         run: |
