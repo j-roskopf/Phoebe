@@ -316,7 +316,7 @@ private fun SidebarBrandRow(
                     .phoebeClickable(enabled = !updateInstalling, onClick = onInstallUpdate),
                 contentAlignment = Alignment.Center,
             ) {
-                if (installingUpdateProgress != null) {
+                if (updateInstalling) {
                     UpdateProgressRing(
                         progress = installingUpdateProgress,
                         modifier = Modifier.size(18.dp),
