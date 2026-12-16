@@ -778,12 +778,15 @@ jobs:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
 
-      # No cache-cleanup here: it prunes every build-cache entry the current build
-      # did not read, which stops the Kotlin klib cache ever accumulating between runs.
+      # cache-cleanup defaults to 'on-success', which prunes every build-cache entry
+      # the current build did not read. That stops the Kotlin klib cache ever
+      # accumulating between runs, so it has to be disabled explicitly: simply
+      # dropping the deprecated gradle-home-cache-cleanup input leaves the default on.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+          cache-cleanup: never
 
       - name: Cache Kotlin/Native toolchain
         uses: actions/cache@v4
@@ -791,16 +794,6 @@ jobs:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle.properties', 'settings.gradle.kts') }}
           restore-keys: konan-${{ runner.os }}-
-
-      # Opted in per-job rather than in gradle.properties: parallel execution starves
-      # the wall-clock-sensitive desktop tests on other jobs. This job compiles only.
-      # Written to Gradle user home because the build is driven by gradlew nested
-      # inside an Xcode build phase, so command-line flags are not reachable.
-      - name: Enable Gradle parallel execution
-        shell: bash
-        run: |
-          mkdir -p ~/.gradle
-          echo "org.gradle.parallel=true" >> ~/.gradle/gradle.properties
 
       - name: Validate iOS release secrets
         shell: bash
