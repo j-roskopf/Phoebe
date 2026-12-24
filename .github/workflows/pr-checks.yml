@@ -15,7 +15,7 @@ permissions:
 jobs:
   desktop-test:
     name: Desktop tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os == 'macos' && vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
+    runs-on: ${{ matrix.os == 'macos' && vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -119,7 +119,7 @@ jobs:
 
   android-screenshots:
     name: Android screenshots
-    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     timeout-minutes: 35
 
     steps:
@@ -157,7 +157,7 @@ jobs:
 
   desktop-screenshots:
     name: Desktop screenshots
-    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-26' }}
     timeout-minutes: 25
 
     steps:
@@ -227,7 +227,7 @@ jobs:
   ios-build:
     name: iOS build
     # App Store Connect requires iOS 27 SDK (Xcode 27+) starting April 2027.
-    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'xcode-27' }}
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'xcode-27' }}
     timeout-minutes: 45
 
     steps:

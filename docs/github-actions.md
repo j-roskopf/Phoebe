@@ -259,17 +259,17 @@ Detailed macOS and Windows signing setup lives in `docs/release-signing-setup.md
 
 ## Self-Hosted macOS Runner
 
-All macOS and iOS jobs across `pr-checks.yml`, `release.yml`, `package-smoke.yml`, and `build-projectm.yml` (including desktop/Android Roborazzi screenshots, macOS desktop tests, projectM macOS/iOS builds, package smoke, and macOS/iOS releases) can run on a self-hosted Apple Silicon Mac instead of GitHub-hosted macOS runners.
+All macOS and iOS jobs across `pr-checks.yml`, `release.yml`, and `build-projectm.yml` (including desktop/Android Roborazzi screenshots, macOS desktop tests, projectM macOS/iOS builds, and macOS/iOS releases) can run on a self-hosted Apple Silicon Mac instead of GitHub-hosted macOS runners. `package-smoke.yml` always runs on GitHub-hosted runners.
 
 Routing is controlled by the repository variable `USE_SELF_HOSTED_MACOS`:
 
 - Set `USE_SELF_HOSTED_MACOS=true` in **Settings -> Secrets and variables -> Actions -> Variables** (or run `gh variable set USE_SELF_HOSTED_MACOS --body true`) to route macOS/iOS jobs to `[self-hosted, macOS, ARM64]`.
 - Set it to `false` (or delete it) to immediately fall back to GitHub-hosted runners whenever the Mac is offline.
-- Pull requests from forks **always** stay on GitHub-hosted runners (`head.repo.full_name == github.repository` guard) so untrusted fork code never runs on the self-hosted Mac.
+- Pull requests only route to the self-hosted runner when opened from this repository by `j-roskopf` (`head.repo.full_name == github.repository`, `pull_request.user.login == 'j-roskopf'`, and `github.actor == 'j-roskopf'`); all other PRs (forks, bots, or other contributors) stay on GitHub-hosted runners.
 
 ### Mac Prerequisites
 
-- Apple Silicon Mac with Xcode 27+ installed in `/Applications` (and an iOS Simulator runtime installed for `ios-package-playback-smoke`)
+- Apple Silicon Mac with Xcode 27+ installed in `/Applications`
 - Homebrew packages: `brew install cmake glm ninja ffmpeg`
 - Android SDK installed at `~/Library/Android/sdk` (used by `android-screenshots`; `.github/scripts/setup-macos-runner-env.sh` automatically exports `ANDROID_HOME` and Homebrew `PATH`)
 

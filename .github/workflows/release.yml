@@ -1127,10 +1127,60 @@ jobs:
           key_dir="${RUNNER_TEMP}/asc-keys"
           mkdir -p "${key_dir}"
           asc_key_path="${key_dir}/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          tf_keychain_path=""
+          keychain_isolated=false
+          prev_keychains_file="${RUNNER_TEMP}/testflight-prev-keychains.txt"
+          prev_default_keychain_file="${RUNNER_TEMP}/testflight-prev-default-keychain.txt"
           cleanup() {
-            rm -f "${asc_key_path}"
+            if [[ "${keychain_isolated}" == "true" ]]; then
+              if [[ -s "${prev_keychains_file}" ]]; then
+                restore_keychains=()
+                while IFS= read -r kc; do
+                  [[ -n "${kc}" ]] && restore_keychains+=("${kc}")
+                done < "${prev_keychains_file}"
+                if [[ "${#restore_keychains[@]}" -gt 0 ]]; then
+                  security list-keychains -d user -s "${restore_keychains[@]}" || true
+                fi
+              fi
+              if [[ -s "${prev_default_keychain_file}" ]]; then
+                prev_default_kc="$(cat "${prev_default_keychain_file}")"
+                if [[ -n "${prev_default_kc}" ]]; then
+                  security default-keychain -d user -s "${prev_default_kc}" || true
+                fi
+              fi
+            fi
+            if [[ -n "${tf_keychain_path}" ]]; then
+              security delete-keychain "${tf_keychain_path}" 2>/dev/null || rm -f "${tf_keychain_path}"
+            fi
+            rm -f "${prev_keychains_file}" "${prev_default_keychain_file}" "${asc_key_path}"
           }
           trap cleanup EXIT
+
+          if [[ "${RUNNER_ENVIRONMENT}" == "self-hosted" ]]; then
+            # On self-hosted Macs, login.keychain-db may contain a personal Distribution
+            # certificate whose private key is locked/ACL-restricted under a headless
+            # LaunchAgent. Xcode prefers a matching local Distribution cert over cloud
+            # signing and then fails in codesign with errSecInternalComponent.
+            # Isolate the user keychain search list to an empty temporary keychain for
+            # exportArchive so Xcode uses App Store Connect cloud signing.
+            security list-keychains -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' | grep -v '^$' > "${prev_keychains_file}" || true
+            prev_default_kc="$(security default-keychain -d user 2>/dev/null | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' || true)"
+            if [[ -n "${prev_default_kc}" ]]; then
+              printf '%s\n' "${prev_default_kc}" > "${prev_default_keychain_file}"
+            fi
+
+            tf_keychain_path="${RUNNER_TEMP}/testflight-cloud-signing.keychain-db"
+            tf_keychain_password="${MACOS_KEYCHAIN_PASSWORD:-$(uuidgen)}"
+            security delete-keychain "${tf_keychain_path}" 2>/dev/null || rm -f "${tf_keychain_path}"
+            security create-keychain -p "${tf_keychain_password}" "${tf_keychain_path}"
+            security set-keychain-settings "${tf_keychain_path}"
+            security unlock-keychain -p "${tf_keychain_password}" "${tf_keychain_path}"
+            keychain_isolated=true
+            security list-keychains -d user -s "${tf_keychain_path}"
+            security default-keychain -d user -s "${tf_keychain_path}"
+            echo "Isolated user keychain for TestFlight cloud signing:"
+            security find-identity -v -p codesigning || true
+          fi
 
           if [[ "${APP_STORE_CONNECT_API_KEY_P8}" == *"-----BEGIN PRIVATE KEY-----"* ]]; then
             printf '%s\n' "${APP_STORE_CONNECT_API_KEY_P8}" > "${asc_key_path}"
@@ -1153,6 +1203,7 @@ jobs:
             -authenticationKeyID "${APP_STORE_CONNECT_API_KEY_ID}" \
             -authenticationKeyIssuerID "${APP_STORE_CONNECT_ISSUER_ID}"
         env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

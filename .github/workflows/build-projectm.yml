@@ -32,7 +32,7 @@ permissions:
 jobs:
   desktop-host:
     name: projectM ${{ matrix.target }}
-    runs-on: ${{ startsWith(matrix.target, 'macos-') && vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
+    runs-on: ${{ startsWith(matrix.target, 'macos-') && vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf')) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -132,7 +132,7 @@ jobs:
 
   ios:
     name: projectM iOS ${{ matrix.target }}
-    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-14' }}
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf')) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-14' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
