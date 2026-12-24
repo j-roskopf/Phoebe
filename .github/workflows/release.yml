@@ -581,7 +581,7 @@ jobs:
 
           security delete-keychain "${keychain_path}" 2>/dev/null || rm -f "${keychain_path}"
           security create-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
-          security set-keychain-settings -lut 21600 "${keychain_path}"
+          security set-keychain-settings "${keychain_path}"
           security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
           security import "${cert_path}" -P "${MACOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
           security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
@@ -620,11 +620,15 @@ jobs:
       - name: Build macOS package
         shell: bash
         run: |
+          # Keep the temp keychain unlocked in this exact security session and disable the
+          # Gradle daemon so codesign/jpackage never run inside a daemon inherited from a
+          # different macOS login/terminal session (which triggers a GUI keychain prompt).
+          security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${MACOS_SIGNING_KEYCHAIN}"
           tasks=(":composeApp:packageReleaseDmg")
           if [[ "${HAS_INSTALLER_IDENTITY}" == "true" ]]; then
             tasks+=(":composeApp:packageReleasePkg")
           fi
-          ./gradlew "${tasks[@]}" \
+          ./gradlew --no-daemon "${tasks[@]}" \
             "-Pphoebe.versionName=${VERSION}" \
             -Pcompose.desktop.mac.sign=true \
             "-Pcompose.desktop.mac.signing.identity=${MACOS_SIGNING_IDENTITY}" \
@@ -647,7 +651,7 @@ jobs:
             echo "::group::${log_file}"
             sed -n '1,240p' "${log_file}"
             echo "::endgroup::"
-          done < <(find "${log_dir}" -type f -name 'jpackage-*.txt' | sort)
+          done < <(find "${log_dir}" -type f \( -name 'jpackage-*.txt' -o -name 'codesign-*.txt' \) | sort)
 
       - name: Notarize macOS package
         shell: bash
@@ -923,11 +927,17 @@ jobs:
             # Create a temporary keychain for iOS signing
             security delete-keychain "${keychain_path}" 2>/dev/null || rm -f "${keychain_path}"
             security create-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
-            security set-keychain-settings -lut 21600 "${keychain_path}"
+            security set-keychain-settings "${keychain_path}"
             security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
             security import "${ios_cert_path}" -P "${IOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
             security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
+
+            IOS_SIGNING_IDENTITY="$(security find-identity -v -p codesigning "${keychain_path}" | awk '/^[[:space:]]*1\)/ { print $2; exit }')"
+            if [[ -z "${IOS_SIGNING_IDENTITY}" ]]; then
+              echo "::error::Could not find a valid codesigning identity in IOS_CERTIFICATE_BASE64"
+              exit 1
+            fi
             
             # Decode provisioning profile
             mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
@@ -966,6 +976,8 @@ jobs:
               '    <string>development</string>' \
               '    <key>signingStyle</key>' \
               '    <string>manual</string>' \
+              '    <key>signingCertificate</key>' \
+              "    <string>${IOS_SIGNING_IDENTITY}</string>" \
               "    <key>teamID</key>" \
               "    <string>${TEAM_ID}</string>" \
               '    <key>provisioningProfiles</key>' \
@@ -981,6 +993,7 @@ jobs:
               echo "SIGN_IOS=true"
               echo "IOS_TEAM_ID=${TEAM_ID}"
               echo "IOS_PROVISIONING_PROFILE_UUID=${UUID}"
+              echo "IOS_SIGNING_IDENTITY=${IOS_SIGNING_IDENTITY}"
             } >> "${GITHUB_ENV}"
           else
             echo "iOS signing secrets not fully provided. Building unsigned IPA."
@@ -996,6 +1009,7 @@ jobs:
         run: |
           if [[ "${SIGN_IOS}" == "true" ]]; then
             echo "Building signed iOS App..."
+            security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${CI_TEMP_KEYCHAIN_PATH}"
             xcodebuild \
               -project iosApp/iosApp.xcodeproj \
               -scheme iosApp \
@@ -1005,6 +1019,8 @@ jobs:
               -archivePath "${RUNNER_TEMP}/iosApp.xcarchive" \
               DEVELOPMENT_TEAM="${IOS_TEAM_ID}" \
               PROVISIONING_PROFILE_SPECIFIER="${IOS_PROVISIONING_PROFILE_UUID}" \
+              CODE_SIGN_IDENTITY="${IOS_SIGNING_IDENTITY}" \
+              OTHER_CODE_SIGN_FLAGS="--keychain ${CI_TEMP_KEYCHAIN_PATH}" \
               CODE_SIGN_STYLE="Manual" \
               archive
 
