@@ -32,7 +32,7 @@ permissions:
 jobs:
   desktop-host:
     name: projectM ${{ matrix.target }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ startsWith(matrix.target, 'macos-') && vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -49,6 +49,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure macOS runner environment
+        if: startsWith(matrix.target, 'macos-')
+        shell: bash
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -63,7 +68,8 @@ jobs:
 
       - name: Install macOS build deps
         if: startsWith(matrix.target, 'macos-')
-        run: brew install cmake glm
+        shell: bash
+        run: ./.github/scripts/ensure-macos-brew-deps.sh cmake glm
 
       - name: Install Windows build deps
         if: startsWith(matrix.target, 'windows-')
@@ -126,7 +132,7 @@ jobs:
 
   ios:
     name: projectM iOS ${{ matrix.target }}
-    runs-on: macos-14
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-14' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -137,8 +143,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure macOS runner environment
+        shell: bash
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Install build deps
-        run: brew install cmake glm
+        shell: bash
+        run: ./.github/scripts/ensure-macos-brew-deps.sh cmake glm ninja
 
       - name: Build projectM
         run: ./scripts/build-projectm.sh "${{ matrix.target }}"

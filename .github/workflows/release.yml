@@ -503,7 +503,7 @@ jobs:
     name: macOS release
     needs:
       - version
-    runs-on: macos-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 90
     env:
       MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
@@ -521,6 +521,10 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag_name }}
 
+      - name: Configure macOS runner environment
+        shell: bash
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -529,6 +533,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Fetch test audio fixtures
         shell: bash
@@ -557,13 +563,28 @@ jobs:
         run: |
           cert_path="${RUNNER_TEMP}/developer-id.p12"
           keychain_path="${RUNNER_TEMP}/app-signing.keychain-db"
+          {
+            echo "CI_TEMP_CERT_PATH=${cert_path}"
+            echo "CI_TEMP_KEYCHAIN_PATH=${keychain_path}"
+          } >> "${GITHUB_ENV}"
+
+          security list-keychains -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' | grep -v '^$' > "${RUNNER_TEMP}/original-keychains.txt" || true
+          original_keychains=()
+          while IFS= read -r kc; do
+            [[ -n "${kc}" && "${kc}" != "${keychain_path}" ]] && original_keychains+=("${kc}")
+          done < "${RUNNER_TEMP}/original-keychains.txt"
+          if (( ${#original_keychains[@]} == 0 )); then
+            original_keychains=("login.keychain-db")
+          fi
+
           echo "${MACOS_CERTIFICATE_BASE64}" | base64 --decode > "${cert_path}"
 
+          security delete-keychain "${keychain_path}" 2>/dev/null || rm -f "${keychain_path}"
           security create-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
           security set-keychain-settings -lut 21600 "${keychain_path}"
           security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
           security import "${cert_path}" -P "${MACOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
-          security list-keychains -d user -s "${keychain_path}" login.keychain
+          security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
 
           jpackage_signing_identity="${MACOS_DEVELOPER_IDENTITY#Developer ID Application: }"
@@ -584,14 +605,13 @@ jobs:
           echo "has_installer_identity=${has_installer_identity}" >> "${GITHUB_OUTPUT}"
 
           {
-            echo "compose.desktop.mac.sign=true"
-            echo "compose.desktop.mac.signing.identity=${jpackage_signing_identity}"
-            echo "compose.desktop.mac.signing.keychain=${keychain_path}"
-          } >> "${HOME}/.gradle/gradle.properties"
+            echo "MACOS_SIGNING_IDENTITY=${jpackage_signing_identity}"
+            echo "MACOS_SIGNING_KEYCHAIN=${keychain_path}"
+          } >> "${GITHUB_ENV}"
 
       - name: Install projectM build deps
         shell: bash
-        run: brew install cmake glm
+        run: ./.github/scripts/ensure-macos-brew-deps.sh cmake glm
 
       - name: Build projectM
         shell: bash
@@ -604,9 +624,14 @@ jobs:
           if [[ "${HAS_INSTALLER_IDENTITY}" == "true" ]]; then
             tasks+=(":composeApp:packageReleasePkg")
           fi
-          ./gradlew "${tasks[@]}" -Pphoebe.versionName=${{ needs.version.outputs.version }}
+          ./gradlew "${tasks[@]}" \
+            "-Pphoebe.versionName=${VERSION}" \
+            -Pcompose.desktop.mac.sign=true \
+            "-Pcompose.desktop.mac.signing.identity=${MACOS_SIGNING_IDENTITY}" \
+            "-Pcompose.desktop.mac.signing.keychain=${MACOS_SIGNING_KEYCHAIN}"
         env:
           HAS_INSTALLER_IDENTITY: ${{ steps.macos_identity.outputs.has_installer_identity }}
+          VERSION: ${{ needs.version.outputs.version }}
 
       - name: Print macOS packaging logs
         if: failure()
@@ -744,11 +769,16 @@ jobs:
           if-no-files-found: error
           path: release-artifacts/*
 
+      - name: Clean up macOS signing keychain
+        if: always()
+        shell: bash
+        run: ./.github/scripts/cleanup-macos-signing.sh
+
   ios:
     name: iOS release
     needs:
       - version
-    runs-on: xcode-27
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'xcode-27' }}
     timeout-minutes: 180
     env:
       MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
@@ -760,10 +790,20 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag_name }}
 
+      - name: Configure macOS runner environment
+        shell: bash
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Select Xcode 27
+        if: runner.environment != 'self-hosted'
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: '27'
+
+      - name: Select Xcode 27 (self-hosted)
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: ./.github/scripts/select-xcode-self-hosted.sh 27
 
       - name: Report runner capacity
         shell: bash
@@ -785,10 +825,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
           cache-read-only: false
           cache-cleanup: never
 
       - name: Cache Kotlin/Native toolchain
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.konan
@@ -819,7 +861,7 @@ jobs:
       - name: Install projectM build deps
         if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: brew install cmake glm
+        run: ./.github/scripts/ensure-macos-brew-deps.sh cmake glm ninja
 
       - name: Build projectM for iOS device
         if: steps.projectm-ios-cache.outputs.cache-hit != 'true'
@@ -861,20 +903,35 @@ jobs:
             
             # Decode certificate
             ios_cert_path="${RUNNER_TEMP}/ios-developer.p12"
+            keychain_path="${RUNNER_TEMP}/ios-signing.keychain-db"
+            {
+              echo "CI_TEMP_CERT_PATH=${ios_cert_path}"
+              echo "CI_TEMP_KEYCHAIN_PATH=${keychain_path}"
+            } >> "${GITHUB_ENV}"
+
+            security list-keychains -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' | grep -v '^$' > "${RUNNER_TEMP}/original-keychains.txt" || true
+            original_keychains=()
+            while IFS= read -r kc; do
+              [[ -n "${kc}" && "${kc}" != "${keychain_path}" ]] && original_keychains+=("${kc}")
+            done < "${RUNNER_TEMP}/original-keychains.txt"
+            if (( ${#original_keychains[@]} == 0 )); then
+              original_keychains=("login.keychain-db")
+            fi
+
             echo "${IOS_CERTIFICATE_BASE64}" | base64 --decode > "${ios_cert_path}"
             
             # Create a temporary keychain for iOS signing
-            keychain_path="${RUNNER_TEMP}/ios-signing.keychain-db"
+            security delete-keychain "${keychain_path}" 2>/dev/null || rm -f "${keychain_path}"
             security create-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
             security set-keychain-settings -lut 21600 "${keychain_path}"
             security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
             security import "${ios_cert_path}" -P "${IOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
-            security list-keychains -d user -s "${keychain_path}" login.keychain
+            security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
             
             # Decode provisioning profile
             mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-            profile_path="${HOME}/Library/MobileDevice/Provisioning Profiles/profile.mobileprovision"
+            profile_path="${RUNNER_TEMP}/profile.mobileprovision"
             echo "${IOS_PROVISIONING_PROFILE_BASE64}" | base64 --decode > "${profile_path}"
             
             # Parse details from provisioning profile
@@ -884,8 +941,12 @@ jobs:
             APPLICATION_ID=$(plutil -extract Entitlements.application-identifier raw "${RUNNER_TEMP}/profile.plist")
             BUNDLE_ID="${APPLICATION_ID#*.}" # Remove TEAM_ID prefix
             
-            # Rename profile to its UUID name so Xcode finds it
-            mv "${profile_path}" "${HOME}/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
+            # Install profile under its UUID name so Xcode finds it (track for cleanup if newly added)
+            installed_profile="${HOME}/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
+            if [[ ! -f "${installed_profile}" ]]; then
+              echo "CI_TEMP_PROVISIONING_PROFILE_PATH=${installed_profile}" >> "${GITHUB_ENV}"
+            fi
+            mv "${profile_path}" "${installed_profile}"
             
             echo "Profile details:"
             echo "  UUID: ${UUID}"
@@ -1050,6 +1111,11 @@ jobs:
           name: ios-release
           if-no-files-found: error
           path: release-artifacts/*
+
+      - name: Clean up iOS signing keychain
+        if: always()
+        shell: bash
+        run: ./.github/scripts/cleanup-macos-signing.sh
 
   github-release:
     name: Create GitHub release
