@@ -59,13 +59,13 @@ class PlaybackStartupRegressionInstrumentedTest {
         storageOverride = File(app.cacheDir, "phoebe-playback-storage-${System.nanoTime()}").apply { mkdirs() }
         musicRoot = File(app.cacheDir, "phoebe-playback-music-${System.nanoTime()}").apply { mkdirs() }
         System.setProperty("phoebe.storage.root", storageOverride.absolutePath)
-        runBlocking { AndroidAudioPlayer(PlaybackDiagnostics.None).releaseForTests() }
+        runBlocking { AndroidAudioPlayer.resetPlaybackStackForTests(app) }
     }
 
     @After
     fun tearDown() {
         PlaybackOriginResolverHolder.resolver = null
-        runBlocking { AndroidAudioPlayer(PlaybackDiagnostics.None).releaseForTests() }
+        runBlocking { AndroidAudioPlayer.resetPlaybackStackForTests(app) }
         driver?.close()
         driver = null
         dbName?.let { app.deleteDatabase(it) }

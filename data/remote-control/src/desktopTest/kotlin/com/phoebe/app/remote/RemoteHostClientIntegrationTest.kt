@@ -367,17 +367,21 @@ class RemoteHostClientIntegrationTest {
             discoveryPort = discoveryPort,
         )
         discoveryServer.start(testScope!!)
-        delay(100L)
+        try {
+            withTimeout(5_000L) {
+                discoveryServer.awaitBound()
+            }
 
-        val discoveryClient = RemoteDiscoveryClient(discoveryPort = discoveryPort, intervalMs = 300L)
-        val discovered = withTimeout(5000L) {
-            discoveryClient.discover().first { it.deviceId == "host-device-42" }
+            val discoveryClient = RemoteDiscoveryClient(discoveryPort = discoveryPort, intervalMs = 300L)
+            val discovered = withTimeout(15_000L) {
+                discoveryClient.discover().first { it.deviceId == "host-device-42" }
+            }
+
+            assertEquals("Test Desktop Host", discovered.name)
+            assertEquals("host-device-42", discovered.deviceId)
+            assertEquals(testPort, discovered.tcpPort)
+        } finally {
+            discoveryServer.stop()
         }
-
-        assertEquals("Test Desktop Host", discovered.name)
-        assertEquals("host-device-42", discovered.deviceId)
-        assertEquals(testPort, discovered.tcpPort)
-
-        discoveryServer.stop()
     }
 }

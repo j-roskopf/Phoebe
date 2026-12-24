@@ -66,7 +66,7 @@ class RealAudioPlaybackInstrumentedTest {
     }
 
     private suspend fun resetPlaybackStackForTests() {
-        AndroidAudioPlayer(PlaybackDiagnostics.None).releaseForTests()
+        AndroidAudioPlayer.resetPlaybackStackForTests(app)
     }
 
     @Test
