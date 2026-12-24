@@ -24,7 +24,7 @@ jobs:
   desktop-package-playback-smoke:
     name: Desktop package playback smoke (${{ matrix.os }})
     if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'smoke')
-    runs-on: ${{ matrix.os == 'macos' && vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -41,11 +41,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure macOS runner environment
-        if: matrix.os == 'macos'
-        shell: bash
-        run: ./.github/scripts/setup-macos-runner-env.sh
-
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -54,8 +49,6 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Install Linux package smoke dependencies
         if: matrix.os == 'linux'
@@ -315,27 +308,17 @@ jobs:
   ios-package-playback-smoke:
     name: iOS package playback smoke
     if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'smoke')
-    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'xcode-27' }}
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure macOS runner environment
-        shell: bash
-        run: ./.github/scripts/setup-macos-runner-env.sh
-
       - name: Select Xcode 27
-        if: runner.environment != 'self-hosted'
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: '27'
-
-      - name: Select Xcode 27 (self-hosted)
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: ./.github/scripts/select-xcode-self-hosted.sh 27
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -345,11 +328,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Cache Kotlin/Native toolchain
-        if: runner.environment != 'self-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.konan
