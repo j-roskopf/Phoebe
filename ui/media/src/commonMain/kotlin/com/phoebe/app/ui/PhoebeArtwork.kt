@@ -72,6 +72,7 @@ import com.phoebe.app.data.embyFamilyArtworkAuthHeaders
 import com.phoebe.app.data.isEmbyFamilyArtworkUrl
 import com.phoebe.app.data.isPlexMediaPathOrUrl
 import com.phoebe.app.data.isRebaseableServerArtworkUrl
+import com.phoebe.app.data.plexAssetPath
 import com.phoebe.app.domain.Track
 import com.phoebe.app.platform.PlatformStorage
 import com.phoebe.app.platform.createPlatformMediaHttpClient
@@ -82,7 +83,9 @@ import com.phoebe.app.platform.remoteArtworkLoadParallelism
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.http.Url
 import io.ktor.http.isSuccess
+import io.ktor.http.protocolWithAuthority
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -1162,9 +1165,28 @@ private fun String.withRequestImageSize(maxDecodeDimension: Int): String {
             "maxHeight" to pixels.toString(),
         )
         isSubsonicCoverArtUrl() || isMusicAssistantImageProxyUrl() -> withQueryParameter("size", pixels.toString())
-        isPlexArtworkUrl() -> appendQueryParameters("width" to pixels.toString(), "height" to pixels.toString())
+        isPlexArtworkUrl() -> asPlexTranscodeUrl(pixels)
         else -> this
     }
+}
+
+private fun String.asPlexTranscodeUrl(pixels: Int): String {
+    val parsed = runCatching { Url(this) }.getOrNull() ?: return this
+    if (parsed.host.isBlank()) return this
+    val path = plexAssetPath(this)?.substringBefore('?') ?: return this
+    if (path.length <= 1 || path == "/photo/:/transcode") return this
+    val token = parsed.parameters.entries()
+        .firstOrNull { it.key.equals("X-Plex-Token", ignoreCase = true) }
+        ?.value
+        ?.firstOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: return this
+    return bindPlexCoverArt(
+        pathOrUrl = this,
+        liveBase = parsed.protocolWithAuthority,
+        token = token,
+        size = pixels,
+    )
 }
 
 private fun String.isPlexArtworkUrl(): Boolean =

@@ -35,9 +35,13 @@ jobs:
       - name: Configure macOS runner environment
         if: matrix.os == 'macos'
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          JAVA_VERSION: 21
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -128,9 +132,13 @@ jobs:
 
       - name: Configure macOS runner environment
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          JAVA_VERSION: 21
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -166,9 +174,13 @@ jobs:
 
       - name: Configure macOS runner environment
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          JAVA_VERSION: 21
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -236,6 +248,9 @@ jobs:
 
       - name: Configure macOS runner environment
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          JAVA_VERSION: 21
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Select Xcode 27
@@ -266,6 +281,7 @@ jobs:
         run: ./scripts/build-projectm.sh ios-sim
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: temurin

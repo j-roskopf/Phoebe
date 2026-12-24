@@ -52,9 +52,13 @@ jobs:
       - name: Configure macOS runner environment
         if: startsWith(matrix.target, 'macos-')
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          JAVA_VERSION: 21
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
