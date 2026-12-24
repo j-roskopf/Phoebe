@@ -1,12 +1,15 @@
 package com.phoebe.app.remote
 
 import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.BoundDatagramSocket
 import io.ktor.network.sockets.Datagram
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.isClosed
 import io.ktor.utils.io.core.ByteReadPacket
 import io.ktor.utils.io.core.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,10 +52,13 @@ class RemoteDiscoveryServer(
     private val discoveryPort: Int = DEFAULT_REMOTE_DISCOVERY_PORT,
 ) {
     private var job: Job? = null
+    private var boundDeferred: CompletableDeferred<Unit>? = null
 
     fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
         val selector = SelectorManager(Dispatchers.Default)
+        val bound = CompletableDeferred<Unit>()
+        boundDeferred = bound
         job = scope.launch(Dispatchers.Default) {
             val multicastLock = com.phoebe.app.platform.acquireMulticastLock()
             com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Server starting on port $discoveryPort")
@@ -63,6 +69,7 @@ class RemoteDiscoveryServer(
                         reuseAddress = true
                     },
                 )
+                bound.complete(Unit)
                 com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Server bound successfully to 0.0.0.0:$discoveryPort")
                 try {
                     while (isActive) {
@@ -103,18 +110,25 @@ class RemoteDiscoveryServer(
                     serverSocket.close()
                 }
             } catch (e: Throwable) {
+                bound.completeExceptionally(e)
                 if (e is CancellationException) throw e
                 com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Server error: ${e.message}")
             } finally {
+                if (!bound.isCompleted) bound.cancel()
                 multicastLock?.close()
                 selector.close()
             }
         }
     }
 
+    internal suspend fun awaitBound() {
+        boundDeferred?.await()
+    }
+
     fun stop() {
         job?.cancel()
         job = null
+        boundDeferred = null
     }
 }
 
@@ -157,43 +171,29 @@ class RemoteDiscoveryClient(
                 )
                 val queryBytes = queryJson.encodeToByteArray()
 
-                while (currentCoroutineContext().isActive) {
-                    val broadcastTargets = (com.phoebe.app.platform.getBroadcastAddresses() + listOf("255.255.255.255", "127.0.0.1", "10.0.2.2")).distinct()
-                    val subnetTargets = com.phoebe.app.platform.localHostIpAddresses().flatMap { ip ->
-                        val lastDot = ip.lastIndexOf('.')
-                        if (lastDot > 0) {
-                            val prefix = ip.substring(0, lastDot + 1)
-                            (1..254).map { "$prefix$it" }
-                        } else {
-                            emptyList()
-                        }
-                    }.distinct()
-
-                    val allTargets = (broadcastTargets + subnetTargets).distinct()
-                    com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Client probing ${broadcastTargets.size} broadcast and ${subnetTargets.size} subnet targets")
-
-                    for (target in allTargets) {
-                        val result = runCatching {
-                            clientSocket.send(
-                                Datagram(
-                                    packet = ByteReadPacket(queryBytes),
-                                    address = InetSocketAddress(target, discoveryPort),
-                                ),
-                            )
-                        }
-                        if (result.isFailure && target in broadcastTargets) {
-                            com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Client failed sending to $target: ${result.exceptionOrNull()?.message}")
-                        }
-                    }
-
-                    val deadline = currentTimeProvider() + intervalMs
-                    while (currentTimeProvider() < deadline && currentCoroutineContext().isActive) {
-                        val remaining = (deadline - currentTimeProvider()).coerceAtLeast(1L)
-                        val datagram = runCatching {
+                suspend fun drainResponses(socket: BoundDatagramSocket, untilMs: Long) {
+                    var consecutiveErrors = 0
+                    while (currentTimeProvider() < untilMs && currentCoroutineContext().isActive && !socket.isClosed) {
+                        val remaining = (untilMs - currentTimeProvider()).coerceAtLeast(1L)
+                        val receiveResult = runCatching {
                             withTimeoutOrNull(remaining) {
-                                clientSocket.receive()
+                                socket.receive()
                             }
-                        }.getOrNull() ?: break
+                        }
+                        if (receiveResult.isFailure) {
+                            val err = receiveResult.exceptionOrNull()
+                            if (err is CancellationException) throw err
+                            // On Windows, UDP probes sent to unreachable hosts trigger ICMP
+                            // Port Unreachable (WSAECONNRESET) on subsequent receive() calls on
+                            // the same socket. Keep draining so valid replies are not dropped.
+                            consecutiveErrors++
+                            if (consecutiveErrors >= 8) {
+                                delay(10L)
+                            }
+                            continue
+                        }
+                        consecutiveErrors = 0
+                        val datagram = receiveResult.getOrNull() ?: break
 
                         val parsedHost = runCatching {
                             val text = datagram.packet.readText()
@@ -225,6 +225,56 @@ class RemoteDiscoveryClient(
                         }
                     }
                 }
+
+                while (currentCoroutineContext().isActive) {
+                    val broadcastTargets = (listOf("127.0.0.1") + com.phoebe.app.platform.getBroadcastAddresses() + listOf("255.255.255.255", "10.0.2.2")).distinct()
+                    val subnetTargets = com.phoebe.app.platform.localHostIpAddresses().flatMap { ip ->
+                        val lastDot = ip.lastIndexOf('.')
+                        if (lastDot > 0) {
+                            val prefix = ip.substring(0, lastDot + 1)
+                            (1..254).map { "$prefix$it" }
+                        } else {
+                            emptyList()
+                        }
+                    }.distinct().filterNot { it in broadcastTargets }
+
+                    com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Client probing ${broadcastTargets.size} broadcast and ${subnetTargets.size} subnet targets")
+
+                    for (target in broadcastTargets) {
+                        val result = runCatching {
+                            clientSocket.send(
+                                Datagram(
+                                    packet = ByteReadPacket(queryBytes),
+                                    address = InetSocketAddress(target, discoveryPort),
+                                ),
+                            )
+                        }
+                        if (result.isFailure) {
+                            com.phoebe.app.platform.PhoebeLog.d("RemoteDiscovery", "Client failed sending to $target: ${result.exceptionOrNull()?.message}")
+                        }
+                    }
+
+                    // Drain immediate loopback/broadcast replies before blasting unicast subnet
+                    // probes so localhost and broadcast-capable LAN hosts are discovered promptly
+                    // without waiting on hundreds of subnet sends or Windows ICMP errors.
+                    val fastWindowMs = intervalMs.coerceAtMost(100L)
+                    drainResponses(clientSocket, currentTimeProvider() + fastWindowMs)
+
+                    for (target in subnetTargets) {
+                        if (!currentCoroutineContext().isActive) break
+                        runCatching {
+                            clientSocket.send(
+                                Datagram(
+                                    packet = ByteReadPacket(queryBytes),
+                                    address = InetSocketAddress(target, discoveryPort),
+                                ),
+                            )
+                        }
+                    }
+
+                    val deadline = currentTimeProvider() + intervalMs
+                    drainResponses(clientSocket, deadline)
+                }
             } finally {
                 clientSocket.close()
             }
@@ -238,8 +288,10 @@ class RemoteDiscoveryClient(
     }
 
     companion object {
+        private val timeOrigin = kotlin.time.TimeSource.Monotonic.markNow()
+
         var currentTimeProvider: () -> Long = {
-            kotlin.time.TimeSource.Monotonic.markNow().elapsedNow().inWholeMilliseconds
+            timeOrigin.elapsedNow().inWholeMilliseconds
         }
     }
 }

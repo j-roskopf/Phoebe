@@ -941,11 +941,14 @@ jobs:
             APPLICATION_ID=$(plutil -extract Entitlements.application-identifier raw "${RUNNER_TEMP}/profile.plist")
             BUNDLE_ID="${APPLICATION_ID#*.}" # Remove TEAM_ID prefix
             
-            # Install profile under its UUID name so Xcode finds it (track for cleanup if newly added)
+            # Install profile under its UUID name so Xcode finds it (back up if one already exists)
             installed_profile="${HOME}/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
-            if [[ ! -f "${installed_profile}" ]]; then
-              echo "CI_TEMP_PROVISIONING_PROFILE_PATH=${installed_profile}" >> "${GITHUB_ENV}"
+            if [[ -f "${installed_profile}" ]]; then
+              profile_backup="${RUNNER_TEMP}/original-provisioning-profile.mobileprovision"
+              cp -p "${installed_profile}" "${profile_backup}"
+              echo "CI_TEMP_PROVISIONING_PROFILE_BACKUP_PATH=${profile_backup}" >> "${GITHUB_ENV}"
             fi
+            echo "CI_TEMP_PROVISIONING_PROFILE_PATH=${installed_profile}" >> "${GITHUB_ENV}"
             mv "${profile_path}" "${installed_profile}"
             
             echo "Profile details:"

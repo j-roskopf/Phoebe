@@ -163,6 +163,7 @@ class AndroidAudioPlayer(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var positionSyncJob: Job? = null
     private var positionSyncGeneration = -1
     private var platformLoadJob: Job? = null
@@ -284,6 +285,10 @@ class AndroidAudioPlayer(
             stopBufferingTimeout()
             stopRetry()
             controllerMutex.withLock {
+                controllerFuture?.let { future ->
+                    MediaController.releaseFuture(future)
+                    controllerFuture = null
+                }
                 controller?.removeListener(controllerListener)
                 controller?.run {
                     pause()
@@ -292,8 +297,14 @@ class AndroidAudioPlayer(
                     release()
                 }
                 controller = null
+                AndroidPlaybackBridge.servicePlayer?.run {
+                    pause()
+                    stop()
+                    clearMediaItems()
+                }
             }
             appContext.stopService(Intent(appContext, PlaybackService::class.java))
+            waitForServiceTeardown()
             AndroidAudioAnalysisState.sink = null
             AndroidAudioAnalysisState.shouldSample = null
             AndroidPlaybackDiagnostics.reset()
@@ -1274,12 +1285,29 @@ class AndroidAudioPlayer(
     }
 
     private suspend fun ensureController() {
-        if (controller != null) return
-        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val connected = MediaController.Builder(appContext, token).buildAsync().await()
-        connected.addListener(controllerListener)
-        controller = connected
-        syncFromController()
+        var connectedNow = false
+        controllerMutex.withLock {
+            if (controller != null) return
+            val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+            val future = MediaController.Builder(appContext, token).buildAsync()
+            controllerFuture = future
+            try {
+                val connected = future.await()
+                connected.addListener(controllerListener)
+                controller = connected
+                connectedNow = true
+            } catch (error: Throwable) {
+                MediaController.releaseFuture(future)
+                throw error
+            } finally {
+                if (controllerFuture === future) {
+                    controllerFuture = null
+                }
+            }
+        }
+        if (connectedNow) {
+            syncFromController()
+        }
     }
 
     private fun syncFromController(generation: Int = activePlayGeneration) {
@@ -1859,25 +1887,50 @@ class AndroidAudioPlayer(
             )
         }
 
-    private companion object {
-        const val PlaybackBufferingTimeoutMs = 9_000L
-        const val AutoplayStartRetryMs = 2_000L
-        const val MaxStreamRetryCount = 2
-        const val MaxUnreachableRetryCount = 1
-        const val StreamRetryBaseDelayMs = 1_000L
-        const val SeekSettleTimeoutMs = 1_500L
-        const val SeekSettlePollMs = 50L
-        const val SeekRetryDelayMs = 250L
-        const val SeekSettleToleranceMs = 500L
-        const val NormalPositionSyncIntervalMs = 1_000L
-        const val FinePositionSyncIntervalMs = 250L
-        const val FinePositionSyncWindowMs = 12_000L
-        const val CrossfadeSteps = 24
-        const val CrossfadePrepareTimeoutMs = 12_000L
-        const val CrossfadeMinimumFadeMs = 500L
-        const val CodecTeardownSettleMs = 64L
-        const val CodecTeardownTimeoutMs = 200L
-        const val CodecTeardownPollMs = 25L
+    companion object {
+        suspend fun resetPlaybackStackForTests(context: Context = AndroidContextHolder.application) {
+            withContext(Dispatchers.Main.immediate) {
+                AndroidPlaybackBridge.servicePlayer?.run {
+                    pause()
+                    stop()
+                    clearMediaItems()
+                }
+                context.stopService(Intent(context, PlaybackService::class.java))
+                waitForServiceTeardown()
+                AndroidAudioAnalysisState.sink = null
+                AndroidAudioAnalysisState.shouldSample = null
+                AndroidPlaybackDiagnostics.reset()
+            }
+        }
+
+        private suspend fun waitForServiceTeardown() {
+            var waitedMs = 0L
+            while (AndroidPlaybackBridge.servicePlayer != null && waitedMs < ServiceTeardownTimeoutMs) {
+                delay(ServiceTeardownPollMs)
+                waitedMs += ServiceTeardownPollMs
+            }
+        }
+
+        private const val ServiceTeardownTimeoutMs = 3_000L
+        private const val ServiceTeardownPollMs = 25L
+        private const val PlaybackBufferingTimeoutMs = 9_000L
+        private const val AutoplayStartRetryMs = 2_000L
+        private const val MaxStreamRetryCount = 2
+        private const val MaxUnreachableRetryCount = 1
+        private const val StreamRetryBaseDelayMs = 1_000L
+        private const val SeekSettleTimeoutMs = 1_500L
+        private const val SeekSettlePollMs = 50L
+        private const val SeekRetryDelayMs = 250L
+        private const val SeekSettleToleranceMs = 500L
+        private const val NormalPositionSyncIntervalMs = 1_000L
+        private const val FinePositionSyncIntervalMs = 250L
+        private const val FinePositionSyncWindowMs = 12_000L
+        private const val CrossfadeSteps = 24
+        private const val CrossfadePrepareTimeoutMs = 12_000L
+        private const val CrossfadeMinimumFadeMs = 500L
+        private const val CodecTeardownSettleMs = 64L
+        private const val CodecTeardownTimeoutMs = 200L
+        private const val CodecTeardownPollMs = 25L
     }
 }
 
