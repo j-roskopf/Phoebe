@@ -526,9 +526,12 @@ jobs:
 
       - name: Configure macOS runner environment
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
@@ -830,6 +833,8 @@ jobs:
 
       - name: Configure macOS runner environment
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Select Xcode 27
@@ -851,6 +856,7 @@ jobs:
           echo "xcode: $(xcodebuild -version | head -1)"
 
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
