@@ -2,6 +2,13 @@ TEAM_ID=LVCF4PVSY3
 BUNDLE_ID=com.joetr.phoebe
 APP_NAME=Phoebe
 
+// Target-scoped signing defaults so CI can override iosApp Release signing without
+// bleeding CODE_SIGN_IDENTITY / PROVISIONING_PROFILE_SPECIFIER into SwiftPM targets.
+PHOEBE_CODE_SIGN_IDENTITY = Apple Development
+PHOEBE_CODE_SIGN_STYLE = Automatic
+PHOEBE_PROVISIONING_PROFILE_SPECIFIER =
+PHOEBE_OTHER_CODE_SIGN_FLAGS =
+
 // Compose Multiplatform 1.11+ uses UIViewLayoutRegion (iOS 26 SDK). Requires Xcode 26+ to build.
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 
