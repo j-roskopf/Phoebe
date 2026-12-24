@@ -77,7 +77,7 @@ class PlexUrlBindingTest {
         assertTrue("width=160" in url)
         assertTrue("height=160" in url)
         assertTrue("minSize=1" in url)
-        assertTrue("upscale=1" in url)
+        assertTrue("upscale=0" in url)
         assertTrue("url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2" in url)
         assertTrue("X-Plex-Token=fresh" in url)
     }

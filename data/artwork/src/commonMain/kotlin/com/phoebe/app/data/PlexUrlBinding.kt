@@ -60,7 +60,7 @@ fun bindPlexCoverArt(
 ): String {
     val path = plexAssetPath(pathOrUrl) ?: return bindPlexUrl(pathOrUrl, liveBase, token)
     val pathOnly = path.substringBefore('?').let { if (it.startsWith('/')) it else "/$it" }
-    if (size == null || size <= 0 || pathOnly == PlexPhotoTranscodePath) {
+    if (size == null || size <= 0 || pathOnly.length <= 1 || pathOnly == PlexPhotoTranscodePath) {
         return bindPlexUrl(pathOrUrl, liveBase, token)
     }
     val base = liveBase.trimEnd('/').takeIf { it.isNotBlank() } ?: return pathOrUrl
@@ -68,7 +68,7 @@ fun bindPlexCoverArt(
     builder.parameters.append("width", size.toString())
     builder.parameters.append("height", size.toString())
     builder.parameters.append("minSize", "1")
-    builder.parameters.append("upscale", "1")
+    builder.parameters.append("upscale", "0")
     builder.parameters.append("url", pathOnly)
     val auth = token.takeIf { it.isNotBlank() }
     if (!auth.isNullOrBlank()) {

@@ -474,7 +474,7 @@ class RemoteArtworkCacheTest {
 
         assertEquals(
             listOf(
-                "https://plex.example/library/metadata/1/thumb/2?X-Plex-Token=token&width=160&height=160",
+                "https://plex.example/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
                 "https://plex.example/library/metadata/1/thumb/2?X-Plex-Token=token",
             ),
             urls,
@@ -482,10 +482,42 @@ class RemoteArtworkCacheTest {
     }
 
     @Test
+    fun remoteArtworkRequestUrlsPreservePortAndHandleNonLibraryPlexPaths() {
+        val urls = remoteArtworkRequestUrls(
+            "http://192.168.1.9:32400/playlists/42/composite/1690000000?X-Plex-Token=token",
+            maxDecodeDimension = 256,
+        )
+
+        assertEquals(
+            listOf(
+                "http://192.168.1.9:32400/photo/:/transcode?width=256&height=256&minSize=1&upscale=0&url=%2Fplaylists%2F42%2Fcomposite%2F1690000000&X-Plex-Token=token",
+                "http://192.168.1.9:32400/playlists/42/composite/1690000000?X-Plex-Token=token",
+            ),
+            urls,
+        )
+    }
+
+    @Test
+    fun remoteArtworkRequestUrlsLeaveAlreadyTranscodedOrTokenlessPlexUrlsAlone() {
+        val alreadyTranscoded =
+            "https://plex.example/photo/:/transcode?url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token"
+        assertEquals(
+            listOf(alreadyTranscoded),
+            remoteArtworkRequestUrls(alreadyTranscoded, maxDecodeDimension = 160),
+        )
+
+        val blankToken = "https://plex.example/library/metadata/1/thumb/2?X-Plex-Token="
+        assertEquals(
+            listOf(blankToken),
+            remoteArtworkRequestUrls(blankToken, maxDecodeDimension = 160),
+        )
+    }
+
+    @Test
     fun remoteArtworkRequestUrlsDoNotAddExtraSeparators() {
         assertEquals(
             listOf(
-                "https://plex.example/library/metadata/1/thumb/2?X-Plex-Token=token&width=160&height=160",
+                "https://plex.example/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
                 "https://plex.example/library/metadata/1/thumb/2?X-Plex-Token=token&",
             ),
             remoteArtworkRequestUrls(
@@ -566,7 +598,7 @@ class RemoteArtworkCacheTest {
         ).map { it.fetchUrl }
 
         val transcodeLan =
-            "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token"
+            "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token"
         assertEquals(listOf(transcodeLan), fromStale)
         assertEquals(fromStale, fromRelative)
         assertTrue(fromStale.none { it.contains("23-239-17-63") })
@@ -588,8 +620,8 @@ class RemoteArtworkCacheTest {
 
         assertEquals(
             listOf(
-                "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
-                "https://45-79-210-225.abc.plex.direct:8443/photo/:/transcode?width=160&height=160&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
+                "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
+                "https://45-79-210-225.abc.plex.direct:8443/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
             ),
             fetchUrls,
         )
