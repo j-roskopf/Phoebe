@@ -5528,30 +5528,157 @@ class CatalogRepository(
         return playlist
     }
 
-    suspend fun deletePlaylist(session: PlexSession?, playlist: Playlist): Boolean {
-        if (playlist.isLikedSongsPlaylist()) return false
+    suspend fun deletePlaylist(session: PlexSession?, playlist: Playlist): Boolean =
+        deletePlaylistWithBackup(session, playlist) != null
+
+    suspend fun deleteSmartPlaylistWithBackup(playlist: SmartPlaylist): DeletedPlaylistBackup.Smart {
+        userArtifactsRepository.deleteSmartPlaylist(playlist.id)
+        refreshSmartPlaylists()
+        return DeletedPlaylistBackup.Smart(playlist)
+    }
+
+    suspend fun deletePlaylistWithBackup(
+        session: PlexSession?,
+        playlist: Playlist,
+    ): DeletedPlaylistBackup? {
+        if (playlist.isLikedSongsPlaylist()) return null
         if (playlist.isSmartPlaylist()) {
-            userArtifactsRepository.deleteSmartPlaylist(playlist.id)
-            deletePlaylistLocally(playlist.id)
-            return true
+            val existing = userArtifactsRepository.smartPlaylists.value.firstOrNull { it.id == playlist.id }
+                ?: return null
+            userArtifactsRepository.deleteSmartPlaylist(existing.id)
+            deletePlaylistLocally(existing.id)
+            return DeletedPlaylistBackup.Smart(existing)
         }
         if (playlist.isLocalPlaylist()) {
+            val snapshotPlaylist = mutableCatalog.value.playlists.firstOrNull { it.id == playlist.id } ?: playlist
+            val tracks = mutableCatalog.value.tracksByParent[playlist.id].orEmpty()
+                .ifEmpty { readTracksForParentFromDatabase(playlist.id).orEmpty() }
             deletePlaylistLocally(playlist.id)
-            return true
+            return DeletedPlaylistBackup.Local(snapshotPlaylist, tracks)
         }
-        val remotePrefix = playlist.remoteProviderPrefix() ?: return false
-        if (remotePrefix != "plex") return false
-        if (session?.supportsPlexPlaylists() != true) return false
-        val server = session.selectedServer ?: return false
-        val token = session.serverAuthToken() ?: return false
-        val playlistRating = plexRatingKey(playlist.id) ?: return false
+        val remotePrefix = playlist.remoteProviderPrefix() ?: return null
+        if (remotePrefix != "plex") return null
+        if (session?.supportsPlexPlaylists() != true) return null
+        val server = session.selectedServer ?: return null
+        val token = session.serverAuthToken() ?: return null
+        val playlistRating = plexRatingKey(playlist.id) ?: return null
+        val snapshotPlaylist = mutableCatalog.value.playlists.firstOrNull { it.id == playlist.id } ?: playlist
+        val tracks = if (
+            snapshotPlaylist.trackCount == 0 &&
+            mutableCatalog.value.tracksByParent[playlist.id].isNullOrEmpty()
+        ) {
+            emptyList()
+        } else {
+            runCatching { tracksForPlaylist(session, snapshotPlaylist) }
+                .getOrElse {
+                    mutableCatalog.value.tracksByParent[playlist.id].orEmpty()
+                        .ifEmpty { readTracksForParentFromDatabase(playlist.id).orEmpty() }
+                }
+        }
         val deleted = runCatching {
             plexClient.deletePlaylist(server, token, playlistRating)
         }.onFailure { error ->
             PhoebeLog.d("CatalogRepository") { "deletePlaylist Plex failed for '${playlist.title}': ${error.message}" }
         }.isSuccess
-        if (deleted) deletePlaylistLocally(playlist.id)
-        return deleted
+        if (!deleted) return null
+        deletePlaylistLocally(playlist.id)
+        return DeletedPlaylistBackup.Remote(snapshotPlaylist, tracks)
+    }
+
+    suspend fun restoreDeletedPlaylist(
+        session: PlexSession?,
+        backup: DeletedPlaylistBackup,
+    ): Playlist? = when (backup) {
+        is DeletedPlaylistBackup.Smart -> {
+            userArtifactsRepository.upsertSmartPlaylist(backup.smartPlaylist)
+            refreshSmartPlaylists()
+            mutableCatalog.value.playlists.firstOrNull { it.id == backup.smartPlaylist.id }
+                ?: Playlist(id = backup.smartPlaylist.id, title = backup.smartPlaylist.title, trackCount = 0)
+        }
+        is DeletedPlaylistBackup.Local -> {
+            if (!backup.playlist.isLocalPlaylist()) {
+                null
+            } else {
+                val restored = backup.playlist.copy(trackCount = backup.tracks.size)
+                val snapshot = mutableCatalog.value
+                val updated = snapshot.copy(
+                    playlists = snapshot.playlists.filterNot { it.id == restored.id } + restored,
+                    tracksByParent = if (backup.tracks.isEmpty()) {
+                        snapshot.tracksByParent - restored.id
+                    } else {
+                        snapshot.tracksByParent + (restored.id to backup.tracks)
+                    },
+                )
+                publish(updated, persist = false)
+                runCatalogDbWrite {
+                    persistPlaylistTracks(updated, restored.id)
+                }
+                restored
+            }
+        }
+        is DeletedPlaylistBackup.Remote -> restoreDeletedRemotePlaylist(session, backup)
+    }
+
+    private suspend fun restoreDeletedRemotePlaylist(
+        session: PlexSession?,
+        backup: DeletedPlaylistBackup.Remote,
+    ): Playlist? {
+        val remotePrefix = backup.playlist.remoteProviderPrefix() ?: return null
+        if (remotePrefix != "plex") return null
+        if (session?.supportsPlexPlaylists() != true) return null
+        val server = session.selectedServer ?: return null
+        val library = session.selectedLibrary ?: return null
+        val token = session.serverAuthToken() ?: return null
+        val plexTracks = backup.tracks
+            .filter { plexRatingKey(it.id) != null }
+            .map { it.copy(playlistItemId = null) }
+        val firstChunk = plexTracks.take(PLEX_PLAYLIST_RESTORE_CHUNK_SIZE)
+        val created = createPlexPlaylist(server, library, token, backup.playlist.title, firstChunk) ?: return null
+        val remainingTracks = plexTracks.drop(PLEX_PLAYLIST_RESTORE_CHUNK_SIZE)
+        val newRatingKey = plexRatingKey(created.id)
+        if (remainingTracks.isNotEmpty() && newRatingKey != null) {
+            val machineId = resolveMachineIdentifier(server, token)
+            remainingTracks.chunked(PLEX_PLAYLIST_RESTORE_CHUNK_SIZE).forEach { chunk ->
+                val keys = chunk.mapNotNull { plexRatingKey(it.id) }
+                if (keys.isNotEmpty()) {
+                    runCatching {
+                        plexClient.addTracksToPlaylist(server, token, machineId, newRatingKey, keys)
+                    }.onFailure { error ->
+                        PhoebeLog.d("CatalogRepository") {
+                            "restoreDeletedPlaylist chunk add failed for '${backup.playlist.title}': ${error.message}"
+                        }
+                    }
+                }
+            }
+        }
+        val serverTracks = if (plexTracks.isNotEmpty() && newRatingKey != null) {
+            runCatching {
+                plexClient.playlistTracks(server, created.copy(id = newRatingKey), token)
+                    .map { it.withPlexPrefix() }
+                    .takeIf { it.size == plexTracks.size }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val finalTracks = serverTracks ?: plexTracks
+        val restoredPlaylist = created.copy(
+            trackCount = finalTracks.size,
+            thumbUrl = created.thumbUrl ?: backup.playlist.thumbUrl ?: finalTracks.firstNotNullOfOrNull { it.thumbUrl },
+        )
+        val snapshot = mutableCatalog.value
+        val updated = snapshot.copy(
+            playlists = snapshot.playlists.map { if (it.id == restoredPlaylist.id) restoredPlaylist else it },
+            tracksByParent = if (finalTracks.isEmpty()) {
+                snapshot.tracksByParent - restoredPlaylist.id
+            } else {
+                snapshot.tracksByParent + (restoredPlaylist.id to finalTracks)
+            },
+        )
+        publish(updated, persist = false)
+        runCatalogDbWrite {
+            persistPlaylistTracks(updated, restoredPlaylist.id)
+        }
+        return restoredPlaylist
     }
 
     suspend fun createProviderPlaylistFromSmartPlaylist(session: PlexSession?, playlist: Playlist): Playlist? {
@@ -9003,6 +9130,8 @@ private fun CatalogSnapshot.withoutProviderShell(prefix: String): CatalogSnapsho
         collectionTags = collectionTags.filterNot { it.itemId.startsWith(providerPrefix) },
     )
 }
+
+private const val PLEX_PLAYLIST_RESTORE_CHUNK_SIZE = 50
 
 private fun String.isLocalPlaylistId(): Boolean = startsWith(LOCAL_PLAYLIST_ID_PREFIX)
 

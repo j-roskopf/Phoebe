@@ -156,6 +156,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.phoebe.app.AppState
+import com.phoebe.app.DeletedPlaylistSnackbarNotice
 import com.phoebe.app.PendingDuplicatePlaylistAdd
 import com.phoebe.app.PlaybackSnackbarNotice
 import com.phoebe.app.feature.auth.AuthWelcomeMobileRoute
@@ -414,6 +415,7 @@ private fun PhoebeRootStateHolder(
     val librariesLoadError by state.librariesLoadError.collectAsState()
     val message by state.message.collectAsState()
     val pendingDuplicatePlaylistAdd by state.pendingDuplicatePlaylistAdd.collectAsState()
+    val deletedPlaylistSnackbar by state.deletedPlaylistSnackbar.collectAsState()
     val playbackSnackbar by state.playbackSnackbar.collectAsState()
     val appUpdateState by state.appUpdateState.collectAsState()
     val pendingUpdateInstallConfirmation by state.pendingUpdateInstallConfirmation.collectAsState()
@@ -2751,6 +2753,12 @@ private fun PhoebeRootStateHolder(
             onMoveToTop = state::moveDuplicatePlaylistAddToTop,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        PlaylistDeletedSnackbar(
+            notice = deletedPlaylistSnackbar,
+            onDismiss = state::dismissDeletedPlaylistSnackbar,
+            onUndo = state::undoDeletedPlaylist,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
         pendingUpdateInstallConfirmation?.let { update ->
             UpdateInstallConfirmationDialog(
                 update = update,
@@ -2851,6 +2859,49 @@ private fun PlaylistDuplicateSnackbar(
                 actionLabel = "Move to top",
                 onAction = {
                     onMoveToTop(currentPending)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PlaylistDeletedSnackbar(
+    notice: DeletedPlaylistSnackbarNotice?,
+    onDismiss: (DeletedPlaylistSnackbarNotice) -> Unit,
+    onUndo: (DeletedPlaylistSnackbarNotice) -> Unit,
+    modifier: Modifier = Modifier,
+    autoDismissDelayMs: Long = 8_000L,
+) {
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(notice?.id, autoDismissDelayMs) {
+        if (notice != null) {
+            delay(autoDismissDelayMs)
+            latestOnDismiss(notice)
+        }
+    }
+    var lastNonNullNotice by remember { mutableStateOf<DeletedPlaylistSnackbarNotice?>(null) }
+    if (notice != null) {
+        lastNonNullNotice = notice
+    }
+    AnimatedVisibility(
+        visible = notice != null,
+        enter = slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(160)),
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 18.dp)
+            .zIndex(22f),
+    ) {
+        val currentNotice = lastNonNullNotice
+        if (currentNotice != null) {
+            PhoebeActionSnackbar(
+                message = currentNotice.message,
+                actionLabel = "Undo",
+                onAction = {
+                    if (notice != null) {
+                        onUndo(currentNotice)
+                    }
                 },
             )
         }
