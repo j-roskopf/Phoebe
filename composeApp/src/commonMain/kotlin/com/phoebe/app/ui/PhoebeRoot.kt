@@ -349,6 +349,7 @@ fun PhoebeRoot(
     homeScreenLayoutMode: HomeScreenLayoutMode = HomeScreenLayoutMode.Default,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit = {},
     navigationPath: String? = null,
+    navigationRevisionProvider: (() -> Int)? = null,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)? = null,
 ) {
     PhoebeRootStateHolder(
@@ -362,6 +363,7 @@ fun PhoebeRoot(
         homeScreenLayoutMode = homeScreenLayoutMode,
         onHomeScreenLayoutModeChange = onHomeScreenLayoutModeChange,
         navigationPath = navigationPath,
+        navigationRevisionProvider = navigationRevisionProvider,
         onNavigationPathChange = onNavigationPathChange,
     )
 }
@@ -379,6 +381,7 @@ private fun PhoebeRootStateHolder(
     homeScreenLayoutMode: HomeScreenLayoutMode,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit,
     navigationPath: String?,
+    navigationRevisionProvider: (() -> Int)?,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)?,
 ) {
     val session by state.session.collectAsState()
@@ -517,6 +520,7 @@ private fun PhoebeRootStateHolder(
         currentRoutes.firstOrNull() == PhoebeRoute.SignIn
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var replaceNextNavigationPath by remember { mutableStateOf(navigationPath != null) }
+    var reconciledNavigationPath by remember { mutableStateOf(navigationPath) }
     var lastPublishedNavigationRoute by remember { mutableStateOf<PhoebeRoute?>(null) }
     var pendingPublishedNavigationPath by remember { mutableStateOf<String?>(null) }
     var suppressNextRadioStationRouteEffect by remember { mutableStateOf(false) }
@@ -539,9 +543,22 @@ private fun PhoebeRootStateHolder(
     val canonicalNavigationPath = remember(currentRoute, routeResolution) {
         currentRoute.toPhoebeWebPath(routeResolution)
     }
+    val capturedNavigationRevision = navigationRevisionProvider?.invoke()
     val currentOnNavigationPathChange by rememberUpdatedState(onNavigationPathChange)
     LaunchedEffect(canonicalNavigationPath, currentRoute) {
         val onPathChange = currentOnNavigationPathChange ?: return@LaunchedEffect
+        // A browser popstate may have advanced the route while this effect was waiting
+        // to run. Don't let the stale route publish over the newer browser history URL.
+        if (navigationRevisionProvider != null &&
+            navigationRevisionProvider.invoke() != capturedNavigationRevision
+        ) {
+            return@LaunchedEffect
+        }
+        // Also wait until a pending browser path has been reconciled with the navigator,
+        // so an in-app route change can't overwrite a newer popstate history entry.
+        if (navigationPath != null && reconciledNavigationPath != navigationPath) {
+            return@LaunchedEffect
+        }
         val routeChanged = lastPublishedNavigationRoute != null &&
             lastPublishedNavigationRoute != currentRoute
         val replace = replaceNextNavigationPath || !routeChanged
@@ -560,6 +577,7 @@ private fun PhoebeRootStateHolder(
         if (pendingPath != null) {
             if (path == pendingPath) {
                 pendingPublishedNavigationPath = null
+                reconciledNavigationPath = path
             }
             return@LaunchedEffect
         }
@@ -576,6 +594,7 @@ private fun PhoebeRootStateHolder(
             replaceNextNavigationPath = true
             navigator.replaceAll(parsedRoutes)
         }
+        reconciledNavigationPath = path
     }
     LaunchedEffect(currentRoute, screen) {
         when {

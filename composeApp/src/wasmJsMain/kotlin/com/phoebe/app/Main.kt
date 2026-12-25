@@ -52,23 +52,29 @@ fun main() {
 
 @Composable
 private fun BrowserRoutedApp() {
-    var navigationPath by remember { mutableStateOf(currentBrowserPath()) }
+    var navigation by remember { mutableStateOf(BrowserNavigation(currentBrowserPath(), revision = 0)) }
     DisposableEffect(Unit) {
         installPhoebePopStateListener { path ->
-            navigationPath = path
+            navigation = BrowserNavigation(path = path, revision = navigation.revision + 1)
         }
         onDispose {
             removePhoebePopStateListener()
         }
     }
     App(
-        navigationPath = navigationPath,
+        navigationPath = navigation.path,
+        navigationRevisionProvider = { navigation.revision },
         onNavigationPathChange = { path, replace ->
             updatePhoebeBrowserPath(path, replace)
-            navigationPath = currentBrowserPath()
+            navigation = navigation.copy(path = currentBrowserPath())
         },
     )
 }
+
+private data class BrowserNavigation(
+    val path: String,
+    val revision: Int,
+)
 
 private fun currentBrowserPath(): String = window.location.pathname.ifBlank { "/" }
 

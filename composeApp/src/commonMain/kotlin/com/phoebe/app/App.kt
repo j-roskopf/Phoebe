@@ -134,6 +134,7 @@ fun App(
     onAppearanceChange: ((Boolean) -> Unit)? = null,
     onAppStateReady: ((AppState?) -> Unit)? = null,
     navigationPath: String? = null,
+    navigationRevisionProvider: (() -> Int)? = null,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) {
@@ -340,6 +341,7 @@ fun App(
                     }
                 },
                 navigationPath = navigationPath,
+                navigationRevisionProvider = navigationRevisionProvider,
                 onNavigationPathChange = onNavigationPathChange,
             )
         }

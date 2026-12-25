@@ -3245,6 +3245,13 @@ private fun HomeMixPosterCard(
                 .align(Alignment.BottomStart)
                 .padding(start = 12.dp, end = 10.dp, bottom = 14.dp),
         )
+        if (loading) {
+            PhoebeLoadingBorder(
+                modifier = Modifier.fillMaxSize(),
+                radius = 8.dp,
+                label = "mix-tile-loading-border",
+            )
+        }
     }
 }
 
