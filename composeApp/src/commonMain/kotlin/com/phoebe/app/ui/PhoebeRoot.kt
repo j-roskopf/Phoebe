@@ -520,6 +520,7 @@ private fun PhoebeRootStateHolder(
         currentRoutes.firstOrNull() == PhoebeRoute.SignIn
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var replaceNextNavigationPath by remember { mutableStateOf(navigationPath != null) }
+    var reconciledNavigationPath by remember { mutableStateOf(navigationPath) }
     var lastPublishedNavigationRoute by remember { mutableStateOf<PhoebeRoute?>(null) }
     var pendingPublishedNavigationPath by remember { mutableStateOf<String?>(null) }
     var suppressNextRadioStationRouteEffect by remember { mutableStateOf(false) }
@@ -553,6 +554,11 @@ private fun PhoebeRootStateHolder(
         ) {
             return@LaunchedEffect
         }
+        // Also wait until a pending browser path has been reconciled with the navigator,
+        // so an in-app route change can't overwrite a newer popstate history entry.
+        if (navigationPath != null && reconciledNavigationPath != navigationPath) {
+            return@LaunchedEffect
+        }
         val routeChanged = lastPublishedNavigationRoute != null &&
             lastPublishedNavigationRoute != currentRoute
         val replace = replaceNextNavigationPath || !routeChanged
@@ -571,6 +577,7 @@ private fun PhoebeRootStateHolder(
         if (pendingPath != null) {
             if (path == pendingPath) {
                 pendingPublishedNavigationPath = null
+                reconciledNavigationPath = path
             }
             return@LaunchedEffect
         }
@@ -587,6 +594,7 @@ private fun PhoebeRootStateHolder(
             replaceNextNavigationPath = true
             navigator.replaceAll(parsedRoutes)
         }
+        reconciledNavigationPath = path
     }
     LaunchedEffect(currentRoute, screen) {
         when {
