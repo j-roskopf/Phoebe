@@ -121,6 +121,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -403,7 +405,6 @@ private fun PhoebeRootStateHolder(
     val tracksLoading by state.tracksLoading.collectAsState()
     val supportedCollectionEntries = remember(session) { session.supportedCollectionEntries().toSet() }
     val shellPlayback by state.shellPlayback.collectAsState()
-    val player by state.player.collectAsState()
     val playerTransport by state.playerTransport.collectAsState()
     val playerQueue by state.playerQueue.collectAsState()
     val musicAssistantRemotePlayback by state.musicAssistantRemotePlayback.collectAsState()
@@ -1398,8 +1399,10 @@ private fun PhoebeRootStateHolder(
         )
     }
     val dragDrop = remember { DragDropController() }
+    val artworkRuntimeState = rememberArtworkRuntimeState()
 
     CompositionLocalProvider(
+        LocalArtworkRuntimeState provides artworkRuntimeState,
         LocalCatalogHasContent provides catalogHasContent,
         LocalCatalogSyncState provides catalogSyncState,
         LocalCatalogSyncInProgress provides catalogSyncInProgress,
@@ -1488,20 +1491,34 @@ private fun PhoebeRootStateHolder(
             } else {
                 Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             }
+            val useOpaqueMobileScenes = compact && !isDesktopPlatform()
+            val mobileSceneBackgroundModifier = if (useOpaqueMobileScenes) {
+                Modifier.phoebeShellBackground(
+                    tintedGradient = appSettings.tintedBackgroundGradient,
+                    radius = shellTintRadius,
+                    radialTintStrength = shellTintStrength,
+                )
+            } else {
+                null
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .phoebeShellBackground(
-                        tintedGradient = appSettings.tintedBackgroundGradient,
-                        radius = shellTintRadius,
-                        radialTintStrength = shellTintStrength,
+                    .then(
+                        if (useOpaqueMobileScenes) {
+                            Modifier
+                        } else {
+                            Modifier.phoebeShellBackground(
+                                tintedGradient = appSettings.tintedBackgroundGradient,
+                                radius = shellTintRadius,
+                                radialTintStrength = shellTintStrength,
+                            )
+                        },
                     )
                     .padding(top = contentTopPadding)
                     .then(contentInsetModifier),
             ) {
             if (compact) {
-                SharedTransitionLayout(Modifier.fillMaxSize()) {
-                val sharedTransitionScope = this
                 val canBrowseSourceBackedSections = canBrowseMainSections(session, mediaSources)
                 val mobileChromeVisible = (canBrowseSourceBackedSections || browseSection == BrowseSection.Radio) &&
                     screen != AppScreen.SignIn &&
@@ -1532,16 +1549,25 @@ private fun PhoebeRootStateHolder(
                 var bottomBarHeightPx by remember { mutableFloatStateOf(0f) }
                 LaunchedEffect(mobilePlayerAsSheet) {
                     if (mobilePlayerAsSheet) {
-                        playerExpansionFraction.animateTo(1f, spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy))
+                        playerExpansionFraction.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy))
                     } else {
-                        playerExpansionFraction.animateTo(0f, spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy))
+                        playerExpansionFraction.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy))
                     }
                 }
 
                 CompositionLocalProvider(
-                    LocalSharedTransitionScope provides sharedTransitionScope,
-                    LocalSharedElementTransitionsEnabled provides true,
                     LocalMobileChromePadding provides mobileChromePadding,
+                    LocalSharedElementTransitionsEnabled provides false,
+                ) {
+                Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            if (currentTrack == null || playerExpansionFraction.value < 0.999f) {
+                                drawContent()
+                            }
+                        },
                 ) {
                 val mobileContentRoutes = if (mobilePlayerAsSheet) mobileRoutes.dropLast(1) else mobileRoutes
                 val renderableMobileContentRoutes = mobileContentRoutes.renderablePhoebeRoutes()
@@ -1550,6 +1576,7 @@ private fun PhoebeRootStateHolder(
                     modifier = Modifier.fillMaxSize(),
                     animateTransitions = true,
                     opaqueSceneBackgrounds = !isDesktopPlatform(),
+                    sceneBackgroundModifier = mobileSceneBackgroundModifier,
                     onBack = {
                         when (navigator.currentRoute) {
                             is PhoebeRoute.PlaylistDetail -> exitPlaylistDetail()
@@ -1969,6 +1996,7 @@ private fun PhoebeRootStateHolder(
                         onBack = collapseMobilePlayer,
                         onSwipeDismiss = collapseMobilePlayer,
                         handleSystemBack = navigator.routes.size > 1,
+                        expansionFraction = 1f,
                     )
                     AppScreen.Home -> {
                     val onHomeBrowse = browseSection == BrowseSection.Home && selectedPlaylistId == null
@@ -2169,8 +2197,10 @@ private fun PhoebeRootStateHolder(
                         onOpenRemoteControl = { showDevicePicker = true },
                         onDisconnectRemoteControl = state::disconnectRemoteControl,
                         showBottomChrome = false,
+                        drawShellBackground = !useOpaqueMobileScenes,
                     )
                     }
+                }
                 }
                 }
                 }
@@ -2207,6 +2237,11 @@ private fun PhoebeRootStateHolder(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .drawWithContent {
+                                    if (currentTrack == null || playerExpansionFraction.value < 0.999f) {
+                                        drawContent()
+                                    }
+                                }
                                 .graphicsLayer {
                                     translationY = actualBottomBarHeightPx * playerExpansionFraction.value
                                 }
@@ -2230,14 +2265,16 @@ private fun PhoebeRootStateHolder(
 
                     if (currentTrack != null) {
                         if (contentRoute != PhoebeRoute.RadioMap) {
-                            Box(
+                            Spacer(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer {
-                                        alpha = 0.86f * playerExpansionFraction.value
+                                    .drawBehind {
+                                        val alpha = 0.86f * playerExpansionFraction.value
+                                        if (alpha > 0.005f) {
+                                            drawRect(Color.Black.copy(alpha = alpha))
+                                        }
                                     }
-                                    .background(Color.Black)
-                                    .zIndex(3f)
+                                    .zIndex(3f),
                             )
                         }
 
@@ -2269,7 +2306,7 @@ private fun PhoebeRootStateHolder(
                                 scope.launch {
                                     playerExpansionFraction.animateTo(
                                         targetValue = 1f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy),
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
                                         initialVelocity = initialFractionVelocity,
                                     )
                                 }
@@ -2280,7 +2317,7 @@ private fun PhoebeRootStateHolder(
                                 scope.launch {
                                     playerExpansionFraction.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessLow, dampingRatio = Spring.DampingRatioNoBouncy),
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
                                         initialVelocity = initialFractionVelocity,
                                     )
                                 }
@@ -2339,7 +2376,7 @@ private fun PhoebeRootStateHolder(
                             onSwipeDismiss = collapseMobilePlayer,
                             onClick = { openMobilePlayer() },
                             handleSystemBack = false,
-                            expansionFraction = playerExpansionFraction.value,
+                            expansionFractionProvider = { playerExpansionFraction.value },
                             onDragStart = onDragStart,
                             onDrag = onDrag,
                             onDragEnd = onDragEnd,
@@ -2355,6 +2392,7 @@ private fun PhoebeRootStateHolder(
                 }
                 }
             } else {
+                val player by state.player.collectAsState()
                 DesktopPlayer(
                     playerFlow = state.player,
                     shellState = DesktopShellState(
@@ -3126,19 +3164,26 @@ private fun MobilePlayerHost(
     onClick: () -> Unit = {},
     handleSystemBack: Boolean = true,
     expansionFraction: Float = 0f,
+    expansionFractionProvider: (() -> Float)? = null,
     onDragStart: () -> Unit = {},
     onDrag: (Float) -> Unit = {},
     onDragEnd: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val player by appState.playerTimeline.collectAsState()
+    val playerTimelineState = appState.playerTimeline.collectAsState()
     val shellPlayback by appState.shellPlayback.collectAsState()
     val playerTransport by appState.playerTransport.collectAsState()
     val appSettings by appState.appSettings.collectAsState()
     val equalizerProfile by appState.equalizerProfile.collectAsState()
     val equalizerRemoteUnavailable by appState.equalizerRemoteUnavailable.collectAsState()
     val listenBrainzFeedbackTarget by appState.listenBrainzFeedbackTarget.collectAsState()
-    val showStartingState = playbackStarting && track?.id != player.currentTrackId
+    val showStartingState = playbackStarting && track?.id != playerTimelineState.value.currentTrackId
+    val positionMsProvider = remember(playerTimelineState, showStartingState) {
+        { if (showStartingState) 0L else playerTimelineState.value.positionMs }
+    }
+    val bufferedPositionMsProvider = remember(playerTimelineState, showStartingState) {
+        { if (showStartingState) 0L else playerTimelineState.value.bufferedPositionMs }
+    }
     MobilePlaybackRoute(
         state = MobilePlaybackRouteState(
             track = track,
@@ -3150,8 +3195,10 @@ private fun MobilePlayerHost(
             isBuffering = shellPlayback.isBuffering || showStartingState,
             shuffle = playerTransport.shuffle,
             repeat = playerTransport.repeat,
-            positionMs = if (showStartingState) 0L else player.positionMs,
-            bufferedPositionMs = if (showStartingState) 0L else player.bufferedPositionMs,
+            positionMs = 0L,
+            bufferedPositionMs = 0L,
+            positionMsProvider = positionMsProvider,
+            bufferedPositionMsProvider = bufferedPositionMsProvider,
             currentIndex = currentIndex,
             castState = castState,
             remotePlaybackTarget = remotePlaybackTarget,
@@ -3165,6 +3212,7 @@ private fun MobilePlayerHost(
             tintedBackgroundGradient = appSettings.tintedBackgroundGradient,
             handleSystemBack = handleSystemBack,
             expansionFraction = expansionFraction,
+            expansionFractionProvider = expansionFractionProvider,
             effectiveStreamingQuality = appSettings.streamingPolicy.effectiveQuality(
                 currentNetworkMeteringStatus().let { it.isMetered || it.isCellular },
             ),

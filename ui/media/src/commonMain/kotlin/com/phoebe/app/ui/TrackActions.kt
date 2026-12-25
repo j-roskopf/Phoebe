@@ -148,6 +148,9 @@ fun TrackActionMenu(
     track: Track? = null,
     onAddToEndOfQueue: (() -> Unit)? = null,
 ) {
+    // Skip CompositionLocal reads, download lookups, and Material3 DropdownMenu instantiation
+    // for every unopened track row while scrolling large lists.
+    if (!expanded) return
     val actions = LocalPlaylistActions.current
     val likeActions = LocalLikeActions.current
     val ratingActions = LocalRatingActions.current

@@ -4299,8 +4299,12 @@ fun PlaylistDetailPanel(
             onPlayTracks(queueTracks, queueIndex)
         }
 
+        val showMobileHeroArtwork by remember(listState, useTable) {
+            derivedStateOf { !useTable && listState.firstVisibleItemIndex == 0 }
+        }
+
         Box(Modifier.fillMaxSize()) {
-            if (!useTable) {
+            if (showMobileHeroArtwork) {
                 FixedMobileDetailArtwork(
                     seed = playlist.title,
                     thumbUrl = playlist.thumbUrl,

@@ -100,6 +100,52 @@ private fun normalizeArtworkPathAndQuery(pathAndQuery: String): String {
 }
 
 /**
+ * Fast origin-independent cache key for the primary candidate of [(thumbUrl, fallbackThumbUrl, maxDecodeDimension)]
+ * so memory-cache hits during scrolling never have to bind URLs against every candidate origin.
+ */
+internal fun fastPrimaryArtworkCacheKey(
+    thumbUrl: String?,
+    fallbackThumbUrl: String?,
+    maxDecodeDimension: Int,
+): String? {
+    val primary = thumbUrl?.takeIf { it.isNotBlank() }
+        ?: fallbackThumbUrl?.takeIf { it.isNotBlank() }
+        ?: return null
+    val raw = primary.trim()
+    if (raw.isBlank()) return null
+    if (raw.isPlexMediaPathOrUrl()) {
+        val sampleUrl = bindPlexCoverArt(raw, PlaceholderArtworkOrigin, token = "", size = maxDecodeDimension)
+        return stableArtworkCacheKey(sampleUrl)
+    }
+    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+        val sized = remoteArtworkRequestUrls(raw, maxDecodeDimension).firstOrNull() ?: raw
+        return stableArtworkCacheKey(sized)
+    }
+    return null
+}
+
+internal fun fastUnsizedPlexArtworkCacheKey(
+    thumbUrl: String?,
+    fallbackThumbUrl: String?,
+): String? {
+    val primary = thumbUrl?.takeIf { it.isNotBlank() }
+        ?: fallbackThumbUrl?.takeIf { it.isNotBlank() }
+        ?: return null
+    val raw = primary.trim()
+    if (!raw.isPlexMediaPathOrUrl()) return null
+    val unsizedUrl = bindPlexCoverArt(raw, PlaceholderArtworkOrigin, token = "", size = null)
+    return stableArtworkCacheKey(unsizedUrl)
+}
+
+internal val ArtworkPreviewMemoryLookupDimensions: List<Int> = listOf(
+    GridArtworkMaxDecodeDimension,
+    ListArtworkMaxDecodeDimension,
+    180,
+    ThumbnailArtworkMaxDecodeDimension,
+    128,
+)
+
+/**
  * The fetch URLs this artwork *would* use, built against [PlaceholderArtworkOrigin].
  *
  * Used to look an image up in Coil's disk cache before any origin is known. Because

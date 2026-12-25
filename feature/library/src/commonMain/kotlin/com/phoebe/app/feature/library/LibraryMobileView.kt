@@ -1232,6 +1232,9 @@ private fun MobileSongsList(
     }
 }
 
+private val MobileSongRowShape = RoundedCornerShape(12.dp)
+private val MobileSongArtworkOverlayShape = RoundedCornerShape(8.dp)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MobileSongRow(
@@ -1254,12 +1257,11 @@ fun MobileSongRow(
 ) {
     var menuExpanded by remember(track.id) { mutableStateOf(false) }
     val likeActions = LocalLikeActions.current
-    val ratingActions = LocalRatingActions.current
     val downloads = LocalDownloadStatus.current
-    val nowMs = LocalNowMs.current
-    val canRate = ratingActions.ratingsEnabled && track.isRemoteLibraryTrack()
+    val needsRelativeTime = columns.dateAdded || (lastPlayedMs != null && lastPlayedMs > 0L)
+    val nowMs = if (needsRelativeTime) LocalNowMs.current else 0L
     val canLike = likeActions.likesEnabled && track.canTogglePlexLike()
-    val liked = likeActions.isLiked(track)
+    val liked = canLike && likeActions.isLiked(track)
     val downloaded = downloads.isComplete(track)
     val metadataParts = remember(track, columns, nowMs, playCount, lastPlayedMs) {
         buildList {
@@ -1279,7 +1281,7 @@ fun MobileSongRow(
         modifier
             .fillMaxWidth()
             .playTrackTarget(track)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MobileSongRowShape)
             .combinedClickable(
                 onClick = {
                     if (selectionMode) {
@@ -1319,7 +1321,7 @@ fun MobileSongRow(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MobileSongArtworkOverlayShape)
                         .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1355,13 +1357,15 @@ fun MobileSongRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     TrackStateBadges(
-                        liked = !columns.favorite && canLike && liked,
+                        liked = !columns.favorite && liked,
                         downloaded = downloaded,
                         iconSize = 10.dp,
                     )
                 }
             }
             if (columns.rating) {
+                val ratingActions = LocalRatingActions.current
+                val canRate = ratingActions.ratingsEnabled && track.isRemoteLibraryTrack()
                 RatingStars(
                     rating = ratingActions.ratingFor(track),
                     enabled = canRate,
@@ -1398,14 +1402,16 @@ fun MobileSongRow(
                 modifier = Modifier.size(34.dp),
             )
         }
-        TrackDownloadIndicator(
-            track = track,
-            onDownload = null,
-            showIdle = false,
-            touchTargetSize = 34.dp,
-            showComplete = false,
-            showFailed = false,
-        )
+        if (downloads.isActive(track)) {
+            TrackDownloadIndicator(
+                track = track,
+                onDownload = null,
+                showIdle = false,
+                touchTargetSize = 34.dp,
+                showComplete = false,
+                showFailed = false,
+            )
+        }
         Box {
             Box(
                 Modifier
@@ -1420,14 +1426,16 @@ fun MobileSongRow(
                     modifier = Modifier.size(17.dp),
                 )
             }
-            TrackActionMenu(
-                expanded = menuExpanded,
-                onDismiss = { menuExpanded = false },
-                onAddToUpNext = onAddToUpNext,
-                onDownload = onDownload,
-                track = track,
-                onAddToEndOfQueue = onAddToEndOfQueue,
-            )
+            if (menuExpanded) {
+                TrackActionMenu(
+                    expanded = true,
+                    onDismiss = { menuExpanded = false },
+                    onAddToUpNext = onAddToUpNext,
+                    onDownload = onDownload,
+                    track = track,
+                    onAddToEndOfQueue = onAddToEndOfQueue,
+                )
+            }
         }
     }
 }

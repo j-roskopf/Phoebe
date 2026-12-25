@@ -48,6 +48,28 @@ fun bindPlexUrl(pathOrUrl: String, liveBase: String, token: String): String {
 
 private const val PlexPhotoTranscodePath = "/photo/:/transcode"
 
+private fun String.isSimplePathForFastEncode(): Boolean {
+    if (isEmpty()) return false
+    for (i in indices) {
+        val c = this[i]
+        val ok = (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') ||
+            c == '/' || c == '-' || c == '_' || c == '.' || c == '~'
+        if (!ok) return false
+    }
+    return true
+}
+
+private fun String.isSimpleQueryValue(): Boolean {
+    if (isEmpty()) return false
+    for (i in indices) {
+        val c = this[i]
+        val ok = (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') ||
+            c == '-' || c == '_' || c == '.' || c == '~'
+        if (!ok) return false
+    }
+    return true
+}
+
 /**
  * Linthra / python-plexapi cover URL: full-size thumb, or PMS `/photo/:/transcode`
  * when [size] is set (list tiles). Token is woven at request time only.
@@ -64,13 +86,29 @@ fun bindPlexCoverArt(
         return bindPlexUrl(pathOrUrl, liveBase, token)
     }
     val base = liveBase.trimEnd('/').takeIf { it.isNotBlank() } ?: return pathOrUrl
+    val auth = token.takeIf { it.isNotBlank() }
+    if (pathOnly.isSimplePathForFastEncode() && (auth == null || auth.isSimpleQueryValue())) {
+        return buildString(base.length + pathOnly.length + 80) {
+            append(base)
+            append(PlexPhotoTranscodePath)
+            append("?width=").append(size)
+            append("&height=").append(size)
+            append("&minSize=1&upscale=0&url=")
+            for (i in pathOnly.indices) {
+                val c = pathOnly[i]
+                if (c == '/') append("%2F") else append(c)
+            }
+            if (auth != null) {
+                append("&X-Plex-Token=").append(auth)
+            }
+        }
+    }
     val builder = URLBuilder("$base$PlexPhotoTranscodePath")
     builder.parameters.append("width", size.toString())
     builder.parameters.append("height", size.toString())
     builder.parameters.append("minSize", "1")
     builder.parameters.append("upscale", "0")
     builder.parameters.append("url", pathOnly)
-    val auth = token.takeIf { it.isNotBlank() }
     if (!auth.isNullOrBlank()) {
         builder.parameters.append("X-Plex-Token", auth)
     }

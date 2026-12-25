@@ -108,6 +108,7 @@ fun PlayButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    elevated: Boolean = true,
 ) {
     val motionEnabled = LocalContinuousMotionEnabled.current
     val targetScale = if ((isPlaying || isBuffering) && enabled) 1f else 0.98f
@@ -139,7 +140,7 @@ fun PlayButton(
                 scaleY = scale
             }
             .then(
-                if (enabled && PhoebeUi.design != PhoebeDesignSystem.Minimalist) {
+                if (elevated && enabled && PhoebeUi.design != PhoebeDesignSystem.Minimalist) {
                     Modifier.shadow(18.dp, CircleShape, ambientColor = PhoebeUi.accent.copy(alpha = 0.4f), spotColor = PhoebeUi.accent.copy(alpha = 0.38f))
                 } else {
                     Modifier

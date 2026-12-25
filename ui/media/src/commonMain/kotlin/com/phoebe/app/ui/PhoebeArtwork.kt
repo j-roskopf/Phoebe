@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +58,7 @@ import coil3.PlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
+import coil3.compose.asPainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.memory.MemoryCache
 import coil3.network.ConcurrentRequestStrategy
@@ -63,6 +66,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.ImageRequest
+import com.phoebe.app.data.ArtworkOriginSnapshot
 import com.phoebe.app.data.applyEmbyFamilyArtworkAuth
 import com.phoebe.app.data.ArtworkAuthHolder
 import com.phoebe.app.data.ArtworkOriginHolder
@@ -108,6 +112,30 @@ private const val RemoteArtworkPreviewLoadGraceMs = 700L
 private const val ArtworkLoadRetryDelayMs = 900L
 private const val MaxArtworkLoadAutoRetries = 2
 
+/**
+ * App-wide artwork origin + auth snapshot collected once at the root so individual list rows
+ * do not each attach two StateFlow collectors and a retry LaunchedEffect while scrolling.
+ */
+@Immutable
+data class ArtworkRuntimeState(
+    val origins: ArtworkOriginSnapshot,
+    val plexToken: String?,
+)
+
+val LocalArtworkRuntimeState = compositionLocalOf<ArtworkRuntimeState?> { null }
+
+@Composable
+fun rememberArtworkRuntimeState(): ArtworkRuntimeState {
+    val origins by ArtworkOriginHolder.snapshot.collectAsState()
+    val plexToken by ArtworkAuthHolder.tokenFlow.collectAsState()
+    LaunchedEffect(origins.liveOrigin, plexToken) {
+        RemoteArtworkCache.retryFailedLoadsNow()
+    }
+    return remember(origins, plexToken) {
+        ArtworkRuntimeState(origins = origins, plexToken = plexToken)
+    }
+}
+
 @Composable
 fun ArtworkImage(
     seed: String,
@@ -151,26 +179,88 @@ private fun CoilArtworkImage(
     contentScale: ContentScale,
     pendingResolution: Boolean = false,
 ) {
-    val artworkOrigins by ArtworkOriginHolder.snapshot.collectAsState()
-    val plexToken by ArtworkAuthHolder.tokenFlow.collectAsState()
-    val candidates = remember(thumbUrl, fallbackThumbUrl, maxDecodeDimension, artworkOrigins, plexToken) {
-        artworkImageCandidates(thumbUrl, maxDecodeDimension, fallbackThumbUrl)
+    val providedRuntimeState = LocalArtworkRuntimeState.current
+    val artworkOrigins: ArtworkOriginSnapshot
+    val plexToken: String?
+    if (providedRuntimeState != null) {
+        artworkOrigins = providedRuntimeState.origins
+        plexToken = providedRuntimeState.plexToken
+    } else {
+        artworkOrigins = ArtworkOriginHolder.snapshot.collectAsState().value
+        plexToken = ArtworkAuthHolder.tokenFlow.collectAsState().value
+        LaunchedEffect(artworkOrigins.liveOrigin, plexToken) {
+            RemoteArtworkCache.retryFailedLoadsNow()
+        }
     }
-    // `pendingResolution` covers callers (e.g. play-history rows) that render a denormalized
-    // stand-in Track with no artwork URL yet while the real, catalog-backed track is still
-    // being resolved. Without it, a blank thumbUrl reads as "no candidate" and falls straight
-    // to the Missing placeholder instead of the loading spinner for however long resolution
-    // takes.
     val waitingForLiveOrigin = pendingResolution || remember(thumbUrl, fallbackThumbUrl, artworkOrigins, plexToken) {
         listOfNotNull(thumbUrl, fallbackThumbUrl).any { url ->
             url.isNotBlank() && url.isRebaseableServerArtworkUrl()
         } && (artworkOrigins.candidateOrigins().isEmpty() || plexToken.isNullOrBlank())
     }
-    // When the live Plex origin arrives after first paint, clear failure backoff and
-    // restart from the newly bound URL instead of staying on Missing.
-    LaunchedEffect(artworkOrigins.liveOrigin, plexToken) {
-        RemoteArtworkCache.retryFailedLoadsNow()
+    val platformContext = LocalPlatformContext.current
+    val imageLoader = rememberPhoebeArtworkImageLoader(platformContext)
+
+    // Ultra-fast synchronous Coil memory-cache path: compute the origin-independent key directly
+    // from (thumbUrl, fallbackThumbUrl, maxDecodeDimension) without invoking multi-origin URL
+    // binding, AsyncImagePainter, StateFlow collectors, or recomposition passes on cached rows.
+    val fastCacheKey = remember(thumbUrl, fallbackThumbUrl, maxDecodeDimension) {
+        fastPrimaryArtworkCacheKey(thumbUrl, fallbackThumbUrl, maxDecodeDimension)
     }
+    val unsizedFallbackCacheKey = remember(thumbUrl, fallbackThumbUrl, maxDecodeDimension) {
+        if (maxDecodeDimension >= HeroArtworkMaxDecodeDimension) {
+            fastUnsizedPlexArtworkCacheKey(thumbUrl, fallbackThumbUrl)
+        } else {
+            null
+        }
+    }
+    val memoryCachedPainter = remember(
+        imageLoader,
+        platformContext,
+        fastCacheKey,
+        unsizedFallbackCacheKey,
+        waitingForLiveOrigin,
+    ) {
+        if (waitingForLiveOrigin) {
+            null
+        } else {
+            fastCacheKey
+                ?.let { imageLoader.memoryCache?.get(MemoryCache.Key(it))?.image?.asPainter(platformContext) }
+                ?: unsizedFallbackCacheKey
+                    ?.let { imageLoader.memoryCache?.get(MemoryCache.Key(it))?.image?.asPainter(platformContext) }
+        }
+    }
+    if (memoryCachedPainter != null) {
+        Image(
+            painter = memoryCachedPainter,
+            contentDescription = null,
+            contentScale = contentScale,
+            alignment = alignment,
+            modifier = artworkSurfaceModifier(modifier, shape, elevated),
+        )
+        return
+    }
+
+    // If a lower-resolution thumbnail of this exact track/album is already warm in Coil's
+    // memory cache (e.g. Home screen -> Full Screen player), show it immediately while the
+    // full-resolution hero request loads — and keep it as a fallback if the high-res fetch fails.
+    val memoryPreviewPainter = remember(imageLoader, platformContext, thumbUrl, fallbackThumbUrl, maxDecodeDimension) {
+        if (maxDecodeDimension <= ThumbnailArtworkMaxDecodeDimension) {
+            null
+        } else {
+            cachedPreviewArtworkPainter(
+                imageLoader = imageLoader,
+                platformContext = platformContext,
+                thumbUrl = thumbUrl,
+                fallbackThumbUrl = fallbackThumbUrl,
+                requestedDimension = maxDecodeDimension,
+            )
+        }
+    }
+
+    val candidates = remember(thumbUrl, fallbackThumbUrl, maxDecodeDimension, artworkOrigins, plexToken) {
+        artworkImageCandidates(thumbUrl, maxDecodeDimension, fallbackThumbUrl, artworkOrigins, plexToken)
+    }
+
     var candidateIndex by remember(candidates) { mutableIntStateOf(0) }
     var retryAttempt by remember(candidates) { mutableIntStateOf(0) }
     val candidate = candidates.getOrNull(candidateIndex)
@@ -180,7 +270,6 @@ private fun CoilArtworkImage(
     var retainFallbackWhileLoading by remember(seed, thumbUrl, fallbackThumbUrl, maxDecodeDimension) {
         mutableStateOf(waitingForLiveOrigin)
     }
-    val platformContext = LocalPlatformContext.current
     val request = remember(platformContext, candidate) {
         candidate?.let {
             ImageRequest.Builder(platformContext)
@@ -190,17 +279,20 @@ private fun CoilArtworkImage(
                 .build()
         }
     }
-    val imageLoader = rememberPhoebeArtworkImageLoader(platformContext)
     // Paint from Coil's disk cache while the origin is still being probed. Without this the
     // whole screen sits on spinners for as long as `/identity` takes, even though every one of
     // these images is already on disk.
-    val diskPreview = rememberDiskCachedArtwork(
-        imageLoader = imageLoader,
-        thumbUrl = thumbUrl,
-        fallbackThumbUrl = fallbackThumbUrl,
-        maxDecodeDimension = maxDecodeDimension,
-        enabled = waitingForLiveOrigin,
-    )
+    val diskPreview = if (waitingForLiveOrigin) {
+        rememberDiskCachedArtwork(
+            imageLoader = imageLoader,
+            thumbUrl = thumbUrl,
+            fallbackThumbUrl = fallbackThumbUrl,
+            maxDecodeDimension = maxDecodeDimension,
+            enabled = true,
+        )
+    } else {
+        null
+    }
     val painter = key(candidate?.fetchUrl, candidateIndex, maxDecodeDimension, waitingForLiveOrigin, retryAttempt) {
         rememberAsyncImagePainter(model = request, imageLoader = imageLoader)
     }
@@ -210,14 +302,16 @@ private fun CoilArtworkImage(
     // resolving mid-flight) with no other origin left to try. Give it a couple of short,
     // silent retries before conceding to the Missing placeholder, so a passing hiccup does
     // not read to the user as a permanently failed load.
-    LaunchedEffect(painterState) {
-        val state = painterState
-        if (state is AsyncImagePainter.State.Error && state.result.throwable !is CancellationException) {
-            when {
-                candidateIndex < candidates.lastIndex -> candidateIndex += 1
-                retryAttempt < MaxArtworkLoadAutoRetries -> {
-                    delay(ArtworkLoadRetryDelayMs)
-                    retryAttempt += 1
+    val errorState = painterState as? AsyncImagePainter.State.Error
+    if (errorState != null) {
+        LaunchedEffect(errorState) {
+            if (errorState.result.throwable !is CancellationException) {
+                when {
+                    candidateIndex < candidates.lastIndex -> candidateIndex += 1
+                    retryAttempt < MaxArtworkLoadAutoRetries -> {
+                        delay(ArtworkLoadRetryDelayMs)
+                        retryAttempt += 1
+                    }
                 }
             }
         }
@@ -238,40 +332,39 @@ private fun CoilArtworkImage(
         painterState = painterState,
         hasCandidate = candidate != null,
         exhaustedCandidates = candidateIndex >= candidates.lastIndex && retryAttempt >= MaxArtworkLoadAutoRetries,
-        hasRetainedPainter = retainedPainter != null || diskPreviewPainter != null,
+        hasRetainedPainter = retainedPainter != null || diskPreviewPainter != null || memoryPreviewPainter != null,
         retainFallbackWhileLoading = retainFallbackWhileLoading,
         waitingForLiveOrigin = waitingForLiveOrigin,
     )
     val displayPainter = when {
         painterState.painter != null -> painter
         retainedPainter != null -> retainedPainter
+        memoryPreviewPainter != null -> memoryPreviewPainter
         else -> diskPreviewPainter
     }
 
-    Box(modifier) {
-        displayPainter?.let { visiblePainter ->
-            Image(
-                painter = visiblePainter,
-                contentDescription = null,
-                contentScale = contentScale,
-                alignment = alignment,
-                modifier = artworkSurfaceModifier(Modifier.matchParentSize(), shape, elevated),
-            )
-        }
-        Crossfade(
-            targetState = visualState,
-            modifier = Modifier.matchParentSize(),
-            label = "artwork-load-state",
-        ) { state ->
-            when (state) {
-                RemoteArtworkVisualState.Image -> Unit
-                RemoteArtworkVisualState.Loading -> {
-                    ArtworkLoadingSlot(Modifier.fillMaxSize(), radius, shape = shape, elevated = elevated)
-                }
-                RemoteArtworkVisualState.Missing -> {
-                    AlbumArtwork(seed, Modifier.fillMaxSize(), radius, shape = shape, elevated = elevated)
-                }
+    // Direct conditional rendering instead of per-tile Crossfade avoids allocating an offscreen
+    // graphicsLayer and flushing layers on RenderThread for every row scrolling into view.
+    when (visualState) {
+        RemoteArtworkVisualState.Image -> {
+            val visiblePainter = displayPainter
+            if (visiblePainter != null) {
+                Image(
+                    painter = visiblePainter,
+                    contentDescription = null,
+                    contentScale = contentScale,
+                    alignment = alignment,
+                    modifier = artworkSurfaceModifier(modifier, shape, elevated),
+                )
+            } else {
+                Box(modifier)
             }
+        }
+        RemoteArtworkVisualState.Loading -> {
+            ArtworkLoadingSlot(modifier, radius, shape = shape, elevated = elevated)
+        }
+        RemoteArtworkVisualState.Missing -> {
+            AlbumArtwork(seed, modifier, radius, shape = shape, elevated = elevated)
         }
     }
 }
@@ -315,6 +408,29 @@ private fun rememberPhoebeArtworkImageLoader(context: PlatformContext): ImageLoa
 private fun ImageRequest.Builder.applyStableArtworkCacheKeys(fetchUrl: String): ImageRequest.Builder {
     val key = stableArtworkCacheKey(fetchUrl) ?: return this
     return memoryCacheKey(key).diskCacheKey(key)
+}
+
+private fun cachedPreviewArtworkPainter(
+    imageLoader: ImageLoader,
+    platformContext: PlatformContext,
+    thumbUrl: String?,
+    fallbackThumbUrl: String?,
+    requestedDimension: Int,
+): Painter? {
+    val memoryCache = imageLoader.memoryCache ?: return null
+    val sources = listOfNotNull(
+        thumbUrl?.takeIf { it.isNotBlank() },
+        fallbackThumbUrl?.takeIf { it.isNotBlank() && it != thumbUrl },
+    )
+    for (source in sources) {
+        for (dim in ArtworkPreviewMemoryLookupDimensions) {
+            if (dim >= requestedDimension) continue
+            val key = fastPrimaryArtworkCacheKey(source, null, dim) ?: continue
+            val cached = memoryCache[MemoryCache.Key(key)]?.image?.asPainter(platformContext)
+            if (cached != null) return cached
+        }
+    }
+    return null
 }
 
 /**
@@ -402,26 +518,29 @@ private fun artworkImageCandidates(
     url: String?,
     maxDecodeDimension: Int,
     fallbackUrl: String? = null,
+    artworkOrigins: ArtworkOriginSnapshot = ArtworkOriginHolder.snapshot.value,
+    plexToken: String? = ArtworkAuthHolder.plexToken,
 ): List<ArtworkImageCandidate> {
     val primary = url?.takeIf { it.isNotBlank() }
     val fallback = fallbackUrl?.takeIf { it.isNotBlank() && it != primary }
-    val origins = ArtworkOriginHolder.candidateOrigins()
-    val token = ArtworkAuthHolder.plexToken
+    val origins = artworkOrigins.candidateOrigins()
     return listOfNotNull(primary, fallback)
         .flatMap { sourceUrl ->
             artworkOriginFetchCandidates(
                 sourceUrl = sourceUrl,
                 maxDecodeDimension = maxDecodeDimension,
                 origins = origins,
-                plexToken = token,
+                plexToken = plexToken,
             )
         }
         .distinctBy { it.fetchUrl }
 }
 
 /**
- * Bind Plex art onto ranked live bases. One URL per host — sized+unsized on a
- * dead WAN `:32400` burned two connect timeouts before Coil ever reached the relay.
+ * Bind Plex art onto ranked live bases. Try transcoded URLs across all ranked hosts first
+ * (so a dead WAN hop fails over straight to the relay without retrying on the same dead host),
+ * then fall back to the direct original thumb URL in case PMS `/photo/:/transcode` rejects
+ * a sized `upscale=0` request (e.g. hero `1024px` requests for smaller source cover art).
  */
 internal fun artworkOriginFetchCandidates(
     sourceUrl: String,
@@ -432,14 +551,19 @@ internal fun artworkOriginFetchCandidates(
     if (sourceUrl.isPlexMediaPathOrUrl()) {
         if (origins.isEmpty()) return emptyList()
         val token = plexToken?.takeIf { it.isNotBlank() } ?: return emptyList()
-        return origins
-            .map { origin ->
-                ArtworkImageCandidate(
-                    sourceUrl,
-                    bindPlexCoverArt(sourceUrl, origin, token, maxDecodeDimension),
-                )
-            }
-            .distinctBy { it.fetchUrl }
+        val sized = origins.map { origin ->
+            ArtworkImageCandidate(
+                sourceUrl,
+                bindPlexCoverArt(sourceUrl, origin, token, maxDecodeDimension),
+            )
+        }
+        val directFallback = origins.map { origin ->
+            ArtworkImageCandidate(
+                sourceUrl,
+                bindPlexCoverArt(sourceUrl, origin, token, size = null),
+            )
+        }
+        return (sized + directFallback).distinctBy { it.fetchUrl }
     }
     if (!sourceUrl.isRemoteArtworkUrl()) {
         return listOf(ArtworkImageCandidate(sourceUrl, sourceUrl))
@@ -508,6 +632,7 @@ fun TrackArtworkImage(
     elevated: Boolean = true,
     maxDecodeDimension: Int = ListArtworkMaxDecodeDimension,
     alignment: Alignment = Alignment.Center,
+    contentScale: ContentScale = ContentScale.Crop,
     pendingResolution: Boolean = false,
 ) {
     ArtworkImage(
@@ -520,6 +645,7 @@ fun TrackArtworkImage(
         maxDecodeDimension = maxDecodeDimension,
         fallbackThumbUrl = track.thumbUrl,
         alignment = alignment,
+        contentScale = contentScale,
         pendingResolution = pendingResolution,
     )
 }
@@ -1312,6 +1438,8 @@ fun AlbumArtwork(
     }
 }
 
+private const val ArtworkLoadingSpinnerDelayMs = 180L
+
 @Composable
 private fun ArtworkLoadingSlot(
     modifier: Modifier = Modifier,
@@ -1327,6 +1455,14 @@ private fun ArtworkLoadingSlot(
             .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.24f))
             .clip(shape)
     }
+    // Avoid spinning up an infinite animation + PathEffect on every row that decodes from
+    // local disk cache in ~10-30ms while fast-scrolling; show the animated border only for
+    // genuinely slow network loads.
+    var showAnimatedBorder by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(ArtworkLoadingSpinnerDelayMs)
+        showAnimatedBorder = true
+    }
     Box(
         slotModifier
             .background(
@@ -1339,13 +1475,15 @@ private fun ArtworkLoadingSlot(
             )
             .border(BorderStroke(1.dp, PhoebeUi.border.copy(alpha = 0.42f)), shape),
     ) {
-        PhoebeLoadingBorder(
-            modifier = Modifier.fillMaxSize(),
-            radius = radius,
-            trackColor = borderTrackColor,
-            progressColor = borderProgressColor,
-            label = "artwork-loading-border",
-        )
+        if (showAnimatedBorder) {
+            PhoebeLoadingBorder(
+                modifier = Modifier.fillMaxSize(),
+                radius = radius,
+                trackColor = borderTrackColor,
+                progressColor = borderProgressColor,
+                label = "artwork-loading-border",
+            )
+        }
     }
 }
 

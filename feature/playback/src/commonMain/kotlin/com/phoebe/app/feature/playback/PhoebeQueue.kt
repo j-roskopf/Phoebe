@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -234,6 +235,7 @@ fun UpNextList(
     modifier: Modifier = Modifier,
     thumbnail: Dp = 44.dp,
     rowHeight: Dp = 60.dp,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val density = LocalDensity.current
     val rowSpacing = 2.dp
@@ -246,7 +248,12 @@ fun UpNextList(
     // LazyColumn key (duplicate keys crash). Suffix each id with its occurrence number.
     val upNextKeys = remember(upNext) { upNextItemKeys(upNext) }
 
-    LazyColumn(state = listState, modifier = modifier, verticalArrangement = Arrangement.spacedBy(rowSpacing)) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(rowSpacing),
+    ) {
         if (currentTrack != null) {
             item(key = "now-playing-${currentTrack.id}", contentType = "now-playing") {
                 UpNextRow(
@@ -477,7 +484,13 @@ internal fun UpNextRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(thumbnail), contentAlignment = Alignment.Center) {
-            TrackArtworkImage(track, Modifier.fillMaxSize(), radius = 6.dp)
+            TrackArtworkImage(
+                track,
+                Modifier.fillMaxSize(),
+                radius = 6.dp,
+                elevated = false,
+                maxDecodeDimension = ThumbnailArtworkMaxDecodeDimension,
+            )
             if (active) {
                 Box(
                     Modifier

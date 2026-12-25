@@ -250,16 +250,45 @@ fun VisualizerPresetButton(
     onSelected: (NowPlayingVisualizerPreset) -> Unit,
     modifier: Modifier = Modifier,
     buttonSize: Dp = 44.dp,
+    label: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     SuppressVisualizerHtmlOverlay(expanded)
     Box(modifier) {
-        VisualizerIconButton(
-            description = "Visualizer",
-            onClick = { expanded = true },
-            active = selected.isVisualizer,
-            buttonSize = buttonSize,
-        )
+        if (label != null) {
+            val active = selected.isVisualizer
+            val tint = if (active) PhoebeUi.accentLight else PhoebeUi.primaryText
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { expanded = true }
+                    .semantics { contentDescription = "Visualizer" }
+                    .padding(horizontal = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PhoebeIconView(
+                    PhoebeIcon.Visualizer,
+                    tint = tint,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = label,
+                    color = tint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            VisualizerIconButton(
+                description = "Visualizer",
+                onClick = { expanded = true },
+                active = selected.isVisualizer,
+                buttonSize = buttonSize,
+            )
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             visualizerQuickChoices().forEach { preset ->
                 val active = visualizerChoiceActive(preset, selected)
