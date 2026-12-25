@@ -44,6 +44,8 @@ sealed interface DeletedPlaylistBackup {
     data class Remote(
         val playlist: Playlist,
         val tracks: List<Track>,
+        val serverId: String,
+        val libraryKey: String,
     ) : DeletedPlaylistBackup {
         override val title: String get() = playlist.title
     }

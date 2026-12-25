@@ -5560,6 +5560,7 @@ class CatalogRepository(
         if (remotePrefix != "plex") return null
         if (session?.supportsPlexPlaylists() != true) return null
         val server = session.selectedServer ?: return null
+        val library = session.selectedLibrary ?: return null
         val token = session.serverAuthToken() ?: return null
         val playlistRating = plexRatingKey(playlist.id) ?: return null
         val snapshotPlaylist = mutableCatalog.value.playlists.firstOrNull { it.id == playlist.id } ?: playlist
@@ -5582,7 +5583,12 @@ class CatalogRepository(
         }.isSuccess
         if (!deleted) return null
         deletePlaylistLocally(playlist.id)
-        return DeletedPlaylistBackup.Remote(snapshotPlaylist, tracks)
+        return DeletedPlaylistBackup.Remote(
+            playlist = snapshotPlaylist,
+            tracks = tracks,
+            serverId = server.id,
+            libraryKey = library.key,
+        )
     }
 
     suspend fun restoreDeletedPlaylist(
@@ -5628,6 +5634,7 @@ class CatalogRepository(
         if (session?.supportsPlexPlaylists() != true) return null
         val server = session.selectedServer ?: return null
         val library = session.selectedLibrary ?: return null
+        if (server.id != backup.serverId || library.key != backup.libraryKey) return null
         val token = session.serverAuthToken() ?: return null
         val plexTracks = backup.tracks
             .filter { plexRatingKey(it.id) != null }
@@ -5655,15 +5662,22 @@ class CatalogRepository(
             runCatching {
                 plexClient.playlistTracks(server, created.copy(id = newRatingKey), token)
                     .map { it.withPlexPrefix() }
-                    .takeIf { it.size == plexTracks.size }
+            }.onFailure { error ->
+                PhoebeLog.d("CatalogRepository") {
+                    "restoreDeletedPlaylist track verification failed for '${backup.playlist.title}': ${error.message}"
+                }
             }.getOrNull()
+        } else if (plexTracks.isEmpty()) {
+            emptyList()
         } else {
             null
         }
-        val finalTracks = serverTracks ?: plexTracks
+        val finalTracks = serverTracks ?: mutableCatalog.value.tracksByParent[created.id].orEmpty()
         val restoredPlaylist = created.copy(
             trackCount = finalTracks.size,
             thumbUrl = created.thumbUrl ?: backup.playlist.thumbUrl ?: finalTracks.firstNotNullOfOrNull { it.thumbUrl },
+            rating = backup.playlist.rating,
+            favorite = backup.playlist.favorite,
         )
         val snapshot = mutableCatalog.value
         val updated = snapshot.copy(

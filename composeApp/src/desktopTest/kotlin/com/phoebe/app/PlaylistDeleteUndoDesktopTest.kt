@@ -7,7 +7,9 @@ import com.phoebe.app.data.PlaylistService
 import com.phoebe.app.data.PlexClient
 import com.phoebe.app.data.UserArtifactsRepository
 import com.phoebe.app.domain.FilterSort
+import com.phoebe.app.domain.MusicLibrary
 import com.phoebe.app.domain.Playlist
+import com.phoebe.app.domain.PlexServer
 import com.phoebe.app.domain.SmartPlaylist
 import com.phoebe.app.domain.TrackFilterSpec
 import com.phoebe.app.platform.PlatformStorage
@@ -157,6 +159,7 @@ class PlaylistDeleteUndoDesktopTest {
                 }
                 "/playlists/p1/items" -> respondJson(playlistTracksJson(listOf(101L, 102L)))
                 "/playlists/p99/items" -> respondJson(restoredPlexPlaylistTracksJson())
+                "/UserFavoriteItems/p1" -> respondJson("{}")
                 "/identity" -> respondJson(identityJson())
                 else -> respond("", HttpStatusCode.NotFound)
             }
@@ -177,8 +180,11 @@ class PlaylistDeleteUndoDesktopTest {
         catalog.refreshAggregated(session)
         val playlist = catalog.catalog.value.playlists.single()
         assertTrue(catalog.catalog.value.tracksByParent[playlist.id].isNullOrEmpty())
+        catalog.toggleFavoritePlaylist(session, playlist)
+        val favoritedPlaylist = catalog.catalog.value.playlists.single()
+        assertTrue(favoritedPlaylist.favorite)
 
-        val deleteResult = playlistService.deletePlaylist(session, playlist)
+        val deleteResult = playlistService.deletePlaylist(session, favoritedPlaylist)
         assertTrue(deleteResult.deleted)
         assertEquals("/playlists/p1", deletedPath)
         val backup = assertIs<DeletedPlaylistBackup.Remote>(deleteResult.backup)
@@ -190,6 +196,7 @@ class PlaylistDeleteUndoDesktopTest {
         assertEquals("Playlist One", recreatedTitle)
         assertTrue(recreatedUri.orEmpty().endsWith("/library/metadata/t1,t2"))
         assertEquals("plex:p99", restored.id)
+        assertTrue(restored.favorite)
         assertEquals(2, restored.trackCount)
         assertEquals(
             listOf("plex:t1", "plex:t2"),
@@ -199,6 +206,122 @@ class PlaylistDeleteUndoDesktopTest {
             listOf(201L, 202L),
             catalog.catalog.value.tracksByParent[restored.id].orEmpty().map { it.playlistItemId },
         )
+        assertTrue(catalog.catalog.value.playlists.single { it.id == restored.id }.favorite)
+    }
+
+    @Test
+    fun restorePlexPlaylistUsesOnlyServerConfirmedTracks() = runTest {
+        val (db, sqlDriver) = newInMemoryPhoebeDatabase()
+        driver = sqlDriver
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/library/sections/1/all" -> if (request.url.parameters["type"] == "10") {
+                    respondJson(albumTracksJson())
+                } else {
+                    respondJson(artistsJson())
+                }
+                "/library/sections/1/albums" -> respondJson(albumsJson())
+                "/playlists" -> when (request.method.value) {
+                    "POST" -> respondJson(createdPlaylistJson("Playlist One"))
+                    else -> respondJson(playlistsJson(trackCount = 2))
+                }
+                "/library/metadata/a1/children" -> respondJson(albumTracksJson())
+                "/playlists/p1" -> if (request.method.value == "DELETE") {
+                    respond("", HttpStatusCode.OK)
+                } else {
+                    respond("", HttpStatusCode.NotFound)
+                }
+                "/playlists/p1/items" -> respondJson(playlistTracksJson(listOf(101L, 102L)))
+                "/playlists/p99/items" -> respondJson(playlistTracksJson(listOf(101L)))
+                "/identity" -> respondJson(identityJson())
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val http = testHttpClient(engine)
+        val storage = PlatformStorage()
+        val mediaSources = MediaSourcesRepository(db, storage)
+        val catalog = testCatalogRepository(
+            plexClient = PlexClient.withoutResolver(http),
+            database = db,
+            storage = storage,
+            httpClient = http,
+            mediaSourcesRepository = mediaSources,
+        )
+        val playlistService = PlaylistService(catalog, storage)
+        val session = testPlexSession()
+
+        catalog.refreshAggregated(session)
+        val playlist = catalog.catalog.value.playlists.single()
+        val deleteResult = playlistService.deletePlaylist(session, playlist)
+        val backup = assertIs<DeletedPlaylistBackup.Remote>(deleteResult.backup)
+        assertEquals(2, backup.tracks.size)
+
+        val restoreResult = playlistService.restoreDeletedPlaylist(session, backup)
+        val restored = assertNotNull(restoreResult.playlist)
+        assertEquals("plex:p99", restored.id)
+        assertEquals(1, restored.trackCount)
+        assertEquals(
+            listOf("plex:t1"),
+            catalog.catalog.value.tracksByParent[restored.id].orEmpty().map { it.id },
+        )
+    }
+
+    @Test
+    fun restorePlexPlaylistRejectsDifferentServerSession() = runTest {
+        var createCalls = 0
+        val (db, sqlDriver) = newInMemoryPhoebeDatabase()
+        driver = sqlDriver
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/library/sections/1/all" -> if (request.url.parameters["type"] == "10") {
+                    respondJson(albumTracksJson())
+                } else {
+                    respondJson(artistsJson())
+                }
+                "/library/sections/1/albums" -> respondJson(albumsJson())
+                "/playlists" -> when (request.method.value) {
+                    "POST" -> {
+                        createCalls += 1
+                        respondJson(createdPlaylistJson("Playlist One"))
+                    }
+                    else -> respondJson(playlistsJson(trackCount = 2))
+                }
+                "/library/metadata/a1/children" -> respondJson(albumTracksJson())
+                "/playlists/p1" -> if (request.method.value == "DELETE") {
+                    respond("", HttpStatusCode.OK)
+                } else {
+                    respond("", HttpStatusCode.NotFound)
+                }
+                "/playlists/p1/items" -> respondJson(playlistTracksJson(listOf(101L, 102L)))
+                "/identity" -> respondJson(identityJson())
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val http = testHttpClient(engine)
+        val storage = PlatformStorage()
+        val mediaSources = MediaSourcesRepository(db, storage)
+        val catalog = testCatalogRepository(
+            plexClient = PlexClient.withoutResolver(http),
+            database = db,
+            storage = storage,
+            httpClient = http,
+            mediaSourcesRepository = mediaSources,
+        )
+        val playlistService = PlaylistService(catalog, storage)
+        val session = testPlexSession()
+
+        catalog.refreshAggregated(session)
+        val deleteResult = playlistService.deletePlaylist(session, catalog.catalog.value.playlists.single())
+        val backup = assertIs<DeletedPlaylistBackup.Remote>(deleteResult.backup)
+
+        val otherSession = session.copy(
+            selectedServer = PlexServer("other-server", "Other Plex", "https://other.example:32400", owned = true),
+            selectedLibrary = MusicLibrary("2", "Other Music"),
+        )
+        val restoreResult = playlistService.restoreDeletedPlaylist(otherSession, backup)
+        assertNull(restoreResult.playlist)
+        assertEquals(0, createCalls)
+        assertTrue(catalog.catalog.value.playlists.none { it.id == "plex:p99" })
     }
 
     @Test
