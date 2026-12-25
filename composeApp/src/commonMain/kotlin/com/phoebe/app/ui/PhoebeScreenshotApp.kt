@@ -1014,6 +1014,7 @@ internal fun PhoebeMobileScreenshotScenario(
                     onBack = {},
                     onSwipeDismiss = {},
                     expansionFraction = 0f,
+                    modifier = Modifier.height(MobileMiniPlayerChromeHeight),
                 )
             }
             MobileBottomNavigation(
