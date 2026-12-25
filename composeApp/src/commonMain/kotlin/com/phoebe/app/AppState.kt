@@ -75,6 +75,7 @@ import com.phoebe.app.data.ArtworkAuthHolder
 import com.phoebe.app.data.ArtworkOriginHolder
 import com.phoebe.app.data.isLocalOnlyServerOrigin
 import com.phoebe.app.data.BackupRestoreMode
+import com.phoebe.app.data.DeletedPlaylistBackup
 import com.phoebe.app.data.JellyfinQuickConnectResult
 import com.phoebe.app.data.JellyfinPlayHistorySyncResult
 import com.phoebe.app.data.ListenBrainzFeedbackScore
@@ -146,6 +147,12 @@ data class PendingDuplicatePlaylistAdd(
     val playlist: Playlist,
     val track: Track,
     val message: String,
+)
+
+data class DeletedPlaylistSnackbarNotice(
+    val id: Long,
+    val message: String,
+    val backup: DeletedPlaylistBackup,
 )
 
 data class PlaybackSnackbarNotice(
@@ -351,6 +358,10 @@ class AppState(
 
     private val mutablePendingDuplicatePlaylistAdd = MutableStateFlow<PendingDuplicatePlaylistAdd?>(null)
     val pendingDuplicatePlaylistAdd: StateFlow<PendingDuplicatePlaylistAdd?> = mutablePendingDuplicatePlaylistAdd.asStateFlow()
+
+    private var nextDeletedPlaylistNoticeId = 0L
+    private val mutableDeletedPlaylistSnackbar = MutableStateFlow<DeletedPlaylistSnackbarNotice?>(null)
+    val deletedPlaylistSnackbar: StateFlow<DeletedPlaylistSnackbarNotice?> = mutableDeletedPlaylistSnackbar.asStateFlow()
 
     private val mutablePlaybackSnackbar = MutableStateFlow<PlaybackSnackbarNotice?>(null)
     val playbackSnackbar: StateFlow<PlaybackSnackbarNotice?> = mutablePlaybackSnackbar.asStateFlow()
@@ -2896,10 +2907,16 @@ class AppState(
     }
 
     fun deleteSmartPlaylist(playlist: SmartPlaylist) = scope.launch {
-        dependencies.userArtifactsRepository.deleteSmartPlaylist(playlist.id)
-        dependencies.catalogRepository.refreshSmartPlaylists()
-        mutableMessage.value = "Deleted smart playlist ${playlist.title}."
-        requestNavigation(AppNavigationRequest.Home)
+        val result = dependencies.playlistService.deleteSmartPlaylist(playlist)
+        mutableMessage.value = result.message
+        val backup = result.backup
+        if (result.deleted && backup != null) {
+            if (mutablePendingDuplicatePlaylistAdd.value?.playlist?.id == playlist.id) {
+                mutablePendingDuplicatePlaylistAdd.value = null
+            }
+            showDeletedPlaylistSnackbar(backup)
+            requestNavigation(AppNavigationRequest.Home)
+        }
     }
 
     fun saveSearch(queryText: String, title: String = queryText) = scope.launch {
@@ -4223,7 +4240,39 @@ class AppState(
             })
             return@launch
         }
-        mutableMessage.value = dependencies.playlistService.deletePlaylist(session.value, playlist)
+        val result = dependencies.playlistService.deletePlaylist(session.value, playlist)
+        mutableMessage.value = result.message
+        val backup = result.backup
+        if (result.deleted && backup != null) {
+            if (mutablePendingDuplicatePlaylistAdd.value?.playlist?.id == playlist.id) {
+                mutablePendingDuplicatePlaylistAdd.value = null
+            }
+            showDeletedPlaylistSnackbar(backup)
+        }
+    }
+
+    private fun showDeletedPlaylistSnackbar(backup: DeletedPlaylistBackup) {
+        mutableDeletedPlaylistSnackbar.value = DeletedPlaylistSnackbarNotice(
+            id = ++nextDeletedPlaylistNoticeId,
+            message = "Playlist deleted",
+            backup = backup,
+        )
+    }
+
+    fun dismissDeletedPlaylistSnackbar(notice: DeletedPlaylistSnackbarNotice? = null) {
+        if (notice == null) {
+            mutableDeletedPlaylistSnackbar.value = null
+        } else {
+            mutableDeletedPlaylistSnackbar.compareAndSet(notice, null)
+        }
+    }
+
+    fun undoDeletedPlaylist(notice: DeletedPlaylistSnackbarNotice) {
+        if (!mutableDeletedPlaylistSnackbar.compareAndSet(notice, null)) return
+        scope.launch {
+            val result = dependencies.playlistService.restoreDeletedPlaylist(session.value, notice.backup)
+            mutableMessage.value = result.message
+        }
     }
 
     fun saveSmartPlaylistToProvider(playlist: Playlist) = scope.launch {

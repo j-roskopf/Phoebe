@@ -269,7 +269,7 @@ Routing is controlled by the repository variable `USE_SELF_HOSTED_MACOS`:
 
 ### Mac Prerequisites
 
-- Apple Silicon Mac with Xcode 27+ installed in `/Applications` and its license accepted (`sudo xcodebuild -license accept`)
+- Apple Silicon Mac with Xcode 27+ installed in `/Applications`, license accepted, and first-launch packages installed (`sudo xcodebuild -license accept && sudo xcodebuild -runFirstLaunch`)
 - JDK 21 installed locally (via SDKMAN under `~/.sdkman/candidates/java`, Homebrew `openjdk@21`, or `/Library/Java/JavaVirtualMachines`)
 - Homebrew packages: `brew install cmake glm ninja ffmpeg`
 - Android SDK installed at `~/Library/Android/sdk` (used by `android-screenshots`; `.github/scripts/setup-macos-runner-env.sh` automatically exports `ANDROID_HOME` and Homebrew `PATH`)
@@ -296,7 +296,7 @@ The workflows include safeguards so CI runs do not pollute local development sta
 
 - Xcode 27 is selected without `sudo` via `.github/scripts/select-xcode-self-hosted.sh` (`DEVELOPER_DIR` only if the active Xcode is not 27.x).
 - `actions/setup-java@v4` is skipped on self-hosted runners; `.github/scripts/setup-macos-runner-env.sh` locates the Mac's local JDK 21 and exports `JAVA_HOME` plus `$JAVA_HOME/bin` so jobs running under `launchd` reuse the local toolchain without downloading a JDK.
-- Release code signing passes Compose signing flags via `-P` instead of mutating `~/.gradle/gradle.properties`, preserves the existing user keychain search list, and deletes temporary keychains/certificates/profiles in an `if: always()` cleanup step (`.github/scripts/cleanup-macos-signing.sh`).
+- Release code signing passes Compose signing flags via `-P` instead of mutating `~/.gradle/gradle.properties`, imports Xcode's bundled Apple intermediate CA certificates into the temporary CI keychain (`.github/scripts/import-apple-intermediate-certs.sh`), preserves the existing user keychain search list, and deletes temporary keychains/certificates/profiles in an `if: always()` cleanup step (`.github/scripts/cleanup-macos-signing.sh`).
 - `gradle/actions/setup-gradle` disables GitHub Actions remote caching on self-hosted runners and reuses the local `~/.gradle` and `~/.konan` caches directly.
 - macOS smoke fixtures and `ios-build` DerivedData are placed inside `${RUNNER_TEMP}` instead of `~/Downloads` or `~/Library/Developer/Xcode/DerivedData`.
 

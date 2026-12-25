@@ -24,6 +24,7 @@ fun testCatalogRepository(
     embyClient: EmbyClient = EmbyClient(httpClient),
     subsonicClient: SubsonicClient = SubsonicClient(httpClient),
     providerRegistry: MusicProviderRegistry = MusicProviderRegistry(emptyList()),
+    userArtifactsRepository: UserArtifactsRepository = UserArtifactsRepository(database),
     databaseWriteGate: DatabaseWriteGate = DatabaseWriteGate(),
 ): CatalogRepository =
     CatalogRepository(
@@ -36,7 +37,7 @@ fun testCatalogRepository(
         storage = storage,
         httpClient = httpClient,
         mediaSourcesRepository = mediaSourcesRepository,
-        userArtifactsRepository = UserArtifactsRepository(database),
+        userArtifactsRepository = userArtifactsRepository,
         databaseWriteGate = databaseWriteGate,
     )
 

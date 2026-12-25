@@ -596,6 +596,7 @@ jobs:
           security set-keychain-settings "${keychain_path}"
           security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
           security import "${cert_path}" -P "${MACOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
+          ./.github/scripts/import-apple-intermediate-certs.sh "${keychain_path}"
           security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
 
@@ -970,6 +971,7 @@ jobs:
             security set-keychain-settings "${keychain_path}"
             security unlock-keychain -p "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
             security import "${ios_cert_path}" -P "${IOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${keychain_path}"
+            ./.github/scripts/import-apple-intermediate-certs.sh "${keychain_path}"
             security list-keychains -d user -s "${keychain_path}" "${original_keychains[@]}"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${MACOS_KEYCHAIN_PASSWORD}" "${keychain_path}"
 
@@ -1181,6 +1183,7 @@ jobs:
             security create-keychain -p "${tf_keychain_password}" "${tf_keychain_path}"
             security set-keychain-settings "${tf_keychain_path}"
             security unlock-keychain -p "${tf_keychain_password}" "${tf_keychain_path}"
+            ./.github/scripts/import-apple-intermediate-certs.sh "${tf_keychain_path}"
             keychain_isolated=true
             security list-keychains -d user -s "${tf_keychain_path}"
             security default-keychain -d user -s "${tf_keychain_path}"

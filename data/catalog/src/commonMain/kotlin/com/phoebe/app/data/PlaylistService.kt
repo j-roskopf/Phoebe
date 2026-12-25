@@ -3,6 +3,7 @@ package com.phoebe.app.data
 import com.phoebe.app.domain.CatalogSnapshot
 import com.phoebe.app.domain.PlexSession
 import com.phoebe.app.domain.Playlist
+import com.phoebe.app.domain.SmartPlaylist
 import com.phoebe.app.domain.Track
 import com.phoebe.app.domain.canAddToLocalPlaylist
 import com.phoebe.app.domain.canAddToPlexPlaylist
@@ -28,6 +29,43 @@ data class PlaylistCreateResult(
 data class PlaylistAddResult(
     val message: String,
     val alreadyPresent: Boolean = false,
+)
+
+sealed interface DeletedPlaylistBackup {
+    val title: String
+
+    data class Local(
+        val playlist: Playlist,
+        val tracks: List<Track>,
+    ) : DeletedPlaylistBackup {
+        override val title: String get() = playlist.title
+    }
+
+    data class Remote(
+        val playlist: Playlist,
+        val tracks: List<Track>,
+        val serverId: String,
+        val libraryKey: String,
+    ) : DeletedPlaylistBackup {
+        override val title: String get() = playlist.title
+    }
+
+    data class Smart(
+        val smartPlaylist: SmartPlaylist,
+    ) : DeletedPlaylistBackup {
+        override val title: String get() = smartPlaylist.title
+    }
+}
+
+data class PlaylistDeleteResult(
+    val deleted: Boolean,
+    val message: String,
+    val backup: DeletedPlaylistBackup? = null,
+)
+
+data class PlaylistRestoreResult(
+    val playlist: Playlist? = null,
+    val message: String,
 )
 
 @SingleIn(AppScope::class)
@@ -125,14 +163,52 @@ class PlaylistService(
         }
     }
 
-    suspend fun deletePlaylist(session: PlexSession?, playlist: Playlist): String {
-        if (playlist.isLikedSongsPlaylist()) return "Liked Songs can't be deleted."
-        if (playlist.isSmartPlaylist()) return "Use smart playlist management to delete smart playlists."
-        val deleted = catalogRepository.deletePlaylist(session, playlist)
-        return if (deleted) {
-            "Deleted ${playlist.title}."
+    suspend fun deletePlaylist(session: PlexSession?, playlist: Playlist): PlaylistDeleteResult {
+        if (playlist.isLikedSongsPlaylist()) {
+            return PlaylistDeleteResult(deleted = false, message = "Liked Songs can't be deleted.")
+        }
+        if (playlist.isSmartPlaylist()) {
+            return PlaylistDeleteResult(deleted = false, message = "Use smart playlist management to delete smart playlists.")
+        }
+        val backup = catalogRepository.deletePlaylistWithBackup(session, playlist)
+        return if (backup != null) {
+            PlaylistDeleteResult(
+                deleted = true,
+                message = "Deleted ${playlist.title}.",
+                backup = backup,
+            )
         } else {
-            "Couldn't delete ${playlist.title}."
+            PlaylistDeleteResult(
+                deleted = false,
+                message = "Couldn't delete ${playlist.title}.",
+            )
+        }
+    }
+
+    suspend fun deleteSmartPlaylist(playlist: SmartPlaylist): PlaylistDeleteResult {
+        val backup = catalogRepository.deleteSmartPlaylistWithBackup(playlist)
+        return PlaylistDeleteResult(
+            deleted = true,
+            message = "Deleted smart playlist ${playlist.title}.",
+            backup = backup,
+        )
+    }
+
+    suspend fun restoreDeletedPlaylist(
+        session: PlexSession?,
+        backup: DeletedPlaylistBackup,
+    ): PlaylistRestoreResult {
+        val restored = catalogRepository.restoreDeletedPlaylist(session, backup)
+        return if (restored != null) {
+            PlaylistRestoreResult(
+                playlist = restored,
+                message = "Restored ${backup.title}.",
+            )
+        } else {
+            PlaylistRestoreResult(
+                playlist = null,
+                message = "Couldn't restore ${backup.title}.",
+            )
         }
     }
 
