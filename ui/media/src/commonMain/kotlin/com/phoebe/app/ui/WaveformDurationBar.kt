@@ -4,9 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -65,11 +64,12 @@ fun WaveformDurationBar(
         val barSlots = (size.width / (2.2f * density)).toInt().coerceIn(20, maxBarSlots.coerceAtLeast(20))
         val slotW = size.width / barSlots
         val barW = (slotW * 0.62f).coerceAtLeast(1.2f)
+        val halfBarW = barW * 0.5f
         for (i in 0 until barSlots) {
             val frac = (i + 0.5f) / barSlots
             val amp = waveformAmplitudes[i]
             val barH = size.height * amp
-            val x = i * slotW + (slotW - barW) / 2f
+            val cx = i * slotW + slotW * 0.5f
             val color = when {
                 durationMs <= 0L -> unplayedBase.copy(alpha = (unplayedBase.alpha * 0.75f).coerceIn(0.08f, 0.5f))
                 p == null -> {
@@ -80,11 +80,14 @@ fun WaveformDurationBar(
                 bp != null && frac <= bp -> bufferedColor
                 else -> unplayedBase
             }
-            drawRoundRect(
+            val bottomY = (size.height - halfBarW).coerceAtLeast(halfBarW)
+            val topY = (size.height - barH + halfBarW).coerceIn(halfBarW, bottomY)
+            drawLine(
                 color = color,
-                topLeft = Offset(x, size.height - barH),
-                size = Size(barW, barH),
-                cornerRadius = CornerRadius(barW * 0.45f, barW * 0.45f),
+                start = Offset(cx, topY),
+                end = Offset(cx, bottomY),
+                strokeWidth = barW,
+                cap = StrokeCap.Round,
             )
         }
         if (durationMs > 0L && p != null && p in 0.001f..0.999f) {

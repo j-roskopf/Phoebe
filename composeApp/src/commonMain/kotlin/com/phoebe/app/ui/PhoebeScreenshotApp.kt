@@ -275,6 +275,7 @@ internal enum class PhoebeScreenshotScenario {
     Player,
     PlayerBlurredArtworkOn,
     PlayerBlurredArtworkOff,
+    PlayerUpNextPeek,
     PlayerUpNextExpanded,
     Settings,
     SignIn,
@@ -840,6 +841,7 @@ internal fun PhoebeMobileScreenshotScenario(
             PhoebeScreenshotScenario.Player,
             PhoebeScreenshotScenario.PlayerBlurredArtworkOn,
             PhoebeScreenshotScenario.PlayerBlurredArtworkOff,
+            PhoebeScreenshotScenario.PlayerUpNextPeek,
             PhoebeScreenshotScenario.PlayerUpNextExpanded,
             -> MobilePlaybackRoute(
                 state = MobilePlaybackRouteState(
@@ -854,6 +856,11 @@ internal fun PhoebeMobileScreenshotScenario(
                     visualizerPreset = NowPlayingVisualizerPreset.Default,
                     blurredArtworkAppearance = scenario != PhoebeScreenshotScenario.PlayerBlurredArtworkOff,
                     initialUpNextExpanded = scenario == PhoebeScreenshotScenario.PlayerUpNextExpanded,
+                    initialQueueStage = when (scenario) {
+                        PhoebeScreenshotScenario.PlayerUpNextPeek -> com.phoebe.app.feature.playback.MobilePlayerQueueStage.Peek
+                        PhoebeScreenshotScenario.PlayerUpNextExpanded -> com.phoebe.app.feature.playback.MobilePlayerQueueStage.Expanded
+                        else -> com.phoebe.app.feature.playback.MobilePlayerQueueStage.Collapsed
+                    },
                     expansionFraction = 1f,
                 ),
                 actions = screenshotPlaybackActions(),

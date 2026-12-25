@@ -420,6 +420,7 @@ internal fun MobileBrowseShell(
     initialExpandedPhoneSection: PhoneHomeAccordionSection? = null,
     homeListState: LazyListState? = null,
     showBottomChrome: Boolean = true,
+    drawShellBackground: Boolean = true,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val mobileLibraryViewMode = libraryUi.resolvedViewMode()
@@ -637,7 +638,13 @@ internal fun MobileBrowseShell(
     Box(
         Modifier
             .fillMaxSize()
-            .phoebeShellBackground(appSettings.tintedBackgroundGradient),
+            .then(
+                if (drawShellBackground) {
+                    Modifier.phoebeShellBackground(appSettings.tintedBackgroundGradient)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         CompositionLocalProvider(LocalMobileChromePadding provides chromePadding) {
             Box(Modifier.fillMaxSize()) {

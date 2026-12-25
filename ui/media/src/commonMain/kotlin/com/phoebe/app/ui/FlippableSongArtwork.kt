@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,12 +59,23 @@ fun FlippableSongArtwork(
     artworkModifier: Modifier = Modifier,
     radius: Dp = 10.dp,
     shape: Shape = RoundedCornerShape(radius),
+    elevated: Boolean = true,
     maxDecodeDimension: Int = ListArtworkMaxDecodeDimension,
     forceSquare: Boolean = true,
+    contentScale: ContentScale = ContentScale.Crop,
+    allowFlip: Boolean = true,
+    backOuterPadding: PaddingValues = PaddingValues(0.dp),
+    backShape: Shape = shape,
+    onFrontClick: () -> Unit = {},
     onFlipRotationChange: (Float) -> Unit = {},
     frontOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var showingDetails by remember(track.id) { mutableStateOf(false) }
+    LaunchedEffect(allowFlip) {
+        if (!allowFlip && showingDetails) {
+            showingDetails = false
+        }
+    }
     val latestOnFlipRotationChange by rememberUpdatedState(onFlipRotationChange)
     val rotation by animateFloatAsState(
         targetValue = if (showingDetails) 180f else 0f,
@@ -79,14 +93,20 @@ fun FlippableSongArtwork(
     }
 
     val rootModifier = if (forceSquare) modifier.aspectRatio(1f) else modifier
+    val flipLayerModifier = if (rotation != 0f) {
+        Modifier.graphicsLayer {
+            rotationY = rotation
+            cameraDistance = 12f * density.density
+        }
+    } else {
+        Modifier
+    }
+    val clipModifier = if (shape == RectangleShape) Modifier else Modifier.clip(shape)
 
     Box(
         rootModifier
-            .graphicsLayer {
-                rotationY = rotation
-                cameraDistance = 12f * density.density
-            }
-            .clip(shape),
+            .then(flipLayerModifier)
+            .then(clipModifier),
     ) {
         if (rotation <= 90f) {
             TrackArtworkImage(
@@ -95,23 +115,31 @@ fun FlippableSongArtwork(
                     .fillMaxSize()
                     .then(artworkModifier)
                     .combinedClickable(
-                        onClick = {},
-                        onLongClick = { showingDetails = true },
+                        onClick = onFrontClick,
+                        onLongClick = { if (allowFlip) showingDetails = true },
                     ),
                 radius = radius,
                 shape = shape,
+                elevated = elevated,
                 maxDecodeDimension = maxDecodeDimension,
+                contentScale = contentScale,
             )
             frontOverlay()
         } else {
-            SongArtworkDetailBack(
-                track = track,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { rotationY = 180f }
-                    .clickable { showingDetails = false },
-                shape = shape,
-            )
+                    .padding(backOuterPadding),
+            ) {
+                SongArtworkDetailBack(
+                    track = track,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                        .clickable { showingDetails = false },
+                    shape = backShape,
+                )
+            }
         }
     }
 }

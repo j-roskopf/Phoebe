@@ -118,8 +118,6 @@ fun PlaylistManagementMenuButton(
     modifier: Modifier = Modifier,
 ) {
     if (!playlist.canShowPlaylistManagementMenu()) return
-    val playlistActions = LocalPlaylistActions.current
-    val smartPlaylist = playlistActions.smartPlaylists.firstOrNull { it.id == playlist.id }
     var menuExpanded by remember(playlist.id) { mutableStateOf(false) }
     var renamingSmartPlaylist by remember(playlist.id) { mutableStateOf(false) }
     var confirmingDelete by remember(playlist.id) { mutableStateOf(false) }
@@ -134,58 +132,71 @@ fun PlaylistManagementMenuButton(
                 .clickable { menuExpanded = true }
                 .padding(8.dp),
         )
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-            if (smartPlaylist != null) {
+        if (menuExpanded) {
+            val playlistActions = LocalPlaylistActions.current
+            val smartPlaylist = if (playlist.isSmartPlaylist()) {
+                playlistActions.smartPlaylists.firstOrNull { it.id == playlist.id }
+            } else {
+                null
+            }
+            DropdownMenu(expanded = true, onDismissRequest = { menuExpanded = false }) {
+                if (smartPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Save to provider") },
+                        onClick = {
+                            menuExpanded = false
+                            playlistActions.onSaveSmartPlaylistToProvider(playlist)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = {
+                            menuExpanded = false
+                            renamingSmartPlaylist = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate") },
+                        onClick = {
+                            menuExpanded = false
+                            playlistActions.onDuplicateSmartPlaylist(smartPlaylist)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (smartPlaylist.enabled) "Disable" else "Enable") },
+                        onClick = {
+                            menuExpanded = false
+                            playlistActions.onSetSmartPlaylistEnabled(smartPlaylist, !smartPlaylist.enabled)
+                        },
+                    )
+                }
                 DropdownMenuItem(
-                    text = { Text("Save to provider") },
+                    text = { Text("Delete") },
                     onClick = {
                         menuExpanded = false
-                        playlistActions.onSaveSmartPlaylistToProvider(playlist)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    onClick = {
-                        menuExpanded = false
-                        renamingSmartPlaylist = true
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Duplicate") },
-                    onClick = {
-                        menuExpanded = false
-                        playlistActions.onDuplicateSmartPlaylist(smartPlaylist)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (smartPlaylist.enabled) "Disable" else "Enable") },
-                    onClick = {
-                        menuExpanded = false
-                        playlistActions.onSetSmartPlaylistEnabled(smartPlaylist, !smartPlaylist.enabled)
+                        confirmingDelete = true
                     },
                 )
             }
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                onClick = {
-                    menuExpanded = false
-                    confirmingDelete = true
+        }
+    }
+
+    if (renamingSmartPlaylist) {
+        val playlistActions = LocalPlaylistActions.current
+        val smartPlaylist = playlistActions.smartPlaylists.firstOrNull { it.id == playlist.id }
+        if (smartPlaylist != null) {
+            SmartPlaylistRenameDialog(
+                playlist = smartPlaylist,
+                onDismiss = { renamingSmartPlaylist = false },
+                onConfirm = { title ->
+                    playlistActions.onRenameSmartPlaylist(smartPlaylist, title)
+                    renamingSmartPlaylist = false
                 },
             )
         }
     }
-
-    if (renamingSmartPlaylist && smartPlaylist != null) {
-        SmartPlaylistRenameDialog(
-            playlist = smartPlaylist,
-            onDismiss = { renamingSmartPlaylist = false },
-            onConfirm = { title ->
-                playlistActions.onRenameSmartPlaylist(smartPlaylist, title)
-                renamingSmartPlaylist = false
-            },
-        )
-    }
     if (confirmingDelete) {
+        val playlistActions = LocalPlaylistActions.current
         ConfirmDeleteDownloadsDialog(
             title = "Delete playlist?",
             body = "Delete ${playlist.title}? Songs stay in your library.",

@@ -1034,124 +1034,168 @@ private fun MobileExpandedHomeContent(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,
             bottom = chromePadding.bottom + 10.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         topBar?.let { header ->
-            item(key = "top-bar", contentType = "top-bar") { header() }
+            item(key = "top-bar", contentType = "top-bar") {
+                Box(Modifier.padding(bottom = 16.dp)) { header() }
+            }
         }
         if (catalogSyncInProgress) {
-            item(key = "loading", contentType = "loading") { CatalogLoadingStrip() }
+            item(key = "loading", contentType = "loading") {
+                Box(Modifier.padding(bottom = 16.dp)) { CatalogLoadingStrip() }
+            }
         }
         mobileHomeSectionItems(sectionOrder, groupFavorites = true).forEach { item ->
             when (item) {
                 is MobileHomeSectionItem.FavoritesGroup -> {
                     if (HomeSection.FavoritePlaylists in item.subsections) {
                         item(key = "expanded-favorite-playlists", contentType = "expanded-favorite-playlists") {
-                            ExpandedFavoritePlaylistsShelf(
-                                playlists = state.favoritePlaylists,
-                                totalCount = state.favoritePlaylistCount,
-                                onPlaylist = onPlaylist,
-                                onViewAll = onFavoritePlaylists,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedFavoritePlaylistsShelf(
+                                    playlists = state.favoritePlaylists,
+                                    totalCount = state.favoritePlaylistCount,
+                                    onPlaylist = onPlaylist,
+                                    onViewAll = onFavoritePlaylists,
+                                )
+                            }
                         }
                     }
                     if (HomeSection.FavoriteArtists in item.subsections) {
                         item(key = "expanded-favorite-artists", contentType = "expanded-favorite-artists") {
-                            ExpandedFavoriteArtistsShelf(
-                                artists = state.favoriteArtists,
-                                artistThumbs = artistThumbs,
-                                totalCount = state.favoriteArtistCount,
-                                onArtist = onArtist,
-                                onViewAll = onFavoriteArtists,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedFavoriteArtistsShelf(
+                                    artists = state.favoriteArtists,
+                                    artistThumbs = artistThumbs,
+                                    totalCount = state.favoriteArtistCount,
+                                    onArtist = onArtist,
+                                    onViewAll = onFavoriteArtists,
+                                )
+                            }
                         }
                     }
                     if (HomeSection.FavoriteAlbums in item.subsections) {
                         item(key = "expanded-favorite-albums", contentType = "expanded-favorite-albums") {
-                            ExpandedFavoriteAlbumsShelf(
-                                albums = state.favoriteAlbums,
-                                albumArtworkFallbacks = albumArtworkFallbacks,
-                                totalCount = state.favoriteAlbumCount,
-                                onAlbum = onAlbum,
-                                onViewAll = onFavoriteAlbums,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedFavoriteAlbumsShelf(
+                                    albums = state.favoriteAlbums,
+                                    albumArtworkFallbacks = albumArtworkFallbacks,
+                                    totalCount = state.favoriteAlbumCount,
+                                    onAlbum = onAlbum,
+                                    onViewAll = onFavoriteAlbums,
+                                )
+                            }
                         }
                     }
                 }
                 is MobileHomeSectionItem.RecentsGroup -> {
                     if (HomeSection.RecentSongs in item.subsections) {
                         item(key = "expanded-recent-songs", contentType = "expanded-recent-songs") {
-                            ExpandedRecentSongsShelf(
-                                tracks = state.recentlyAddedTracks,
-                                onViewAll = onRecentSongs,
-                                onPlayTracks = onPlayTracks,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedRecentSongsShelf(
+                                    tracks = state.recentlyAddedTracks,
+                                    onViewAll = onRecentSongs,
+                                    onPlayTracks = onPlayTracks,
+                                )
+                            }
                         }
                     }
                     if (HomeSection.RecentArtists in item.subsections) {
                         item(key = "expanded-recent-artists", contentType = "expanded-recent-artists") {
-                            ExpandedRecentArtistsShelf(
-                                artists = state.recentlyAddedArtists,
-                                artistThumbs = artistThumbs,
-                                onArtist = onArtist,
-                                onViewAll = onRecentArtists,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedRecentArtistsShelf(
+                                    artists = state.recentlyAddedArtists,
+                                    artistThumbs = artistThumbs,
+                                    onArtist = onArtist,
+                                    onViewAll = onRecentArtists,
+                                )
+                            }
                         }
                     }
                     if (HomeSection.RecentAlbums in item.subsections) {
                         item(key = "expanded-recent-albums", contentType = "expanded-recent-albums") {
-                            ExpandedRecentAlbumsShelf(
-                                albums = state.recentlyAddedAlbums,
-                                albumArtworkFallbacks = albumArtworkFallbacks,
-                                onAlbum = onAlbum,
-                                onViewAll = onRecentAlbums,
-                            )
+                            Box(Modifier.padding(bottom = 16.dp)) {
+                                ExpandedRecentAlbumsShelf(
+                                    albums = state.recentlyAddedAlbums,
+                                    albumArtworkFallbacks = albumArtworkFallbacks,
+                                    onAlbum = onAlbum,
+                                    onViewAll = onRecentAlbums,
+                                )
+                            }
                         }
                     }
                 }
                 is MobileHomeSectionItem.Standard -> when (item.section) {
                     HomeSection.Mixes -> item(key = "expanded-mixes", contentType = "expanded-mixes") {
-                        ExpandedMixesShelf(
-                            onPlayPersonalMix = onPlayPersonalMix,
-                            onPlayPopularMix = onPlayPopularMix,
-                            onPlayTopTracksMix = onPlayTopTracksMix,
-                            onArtistMixBuilder = onArtistMixBuilder,
-                            onAlbumMixBuilder = onAlbumMixBuilder,
-                            showPopularMix = showPopularMix,
-                            showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
-                            posterLoading = posterLoading,
-                            radioStations = radioStations,
-                            radioStartingIds = radioStartingIds,
-                            onPlayRadioStation = onPlayRadioStation,
-                            onClearDecadeMixNotice = onClearDecadeMixNotice,
-                            onShowDecadeMix = onShowDecadeMix,
-                        )
+                        Box(Modifier.padding(bottom = 16.dp)) {
+                            ExpandedMixesShelf(
+                                onPlayPersonalMix = onPlayPersonalMix,
+                                onPlayPopularMix = onPlayPopularMix,
+                                onPlayTopTracksMix = onPlayTopTracksMix,
+                                onArtistMixBuilder = onArtistMixBuilder,
+                                onAlbumMixBuilder = onAlbumMixBuilder,
+                                showPopularMix = showPopularMix,
+                                showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                                posterLoading = posterLoading,
+                                radioStations = radioStations,
+                                radioStartingIds = radioStartingIds,
+                                onPlayRadioStation = onPlayRadioStation,
+                                onClearDecadeMixNotice = onClearDecadeMixNotice,
+                                onShowDecadeMix = onShowDecadeMix,
+                            )
+                        }
                     }
                     HomeSection.Collections -> item(key = "expanded-collections", contentType = "expanded-collections") {
-                        ExpandedCollectionsShelf(collectionEntries, posterLoading.collectionEntry, onCollections)
+                        Box(Modifier.padding(bottom = 16.dp)) {
+                            ExpandedCollectionsShelf(collectionEntries, posterLoading.collectionEntry, onCollections)
+                        }
                     }
-                    HomeSection.Played -> item(key = "expanded-played", contentType = "expanded-played") {
-                        ExpandedPlayedTables(
-                            state = state,
+                    HomeSection.Played -> {
+                        expandedPlayedSectionItems(
+                            keyPrefix = "expanded-recently-played",
+                            title = "RECENTLY PLAYED",
+                            rows = state.recentlyPlayedTracks,
+                            onViewAll = onRecentlyPlayed,
+                            metricForRow = { row -> formatLastPlayed(row.lastPlayedMs, LocalNowMs.current) },
                             onPlayTracks = onPlayTracks,
                             onAddToUpNext = onAddToUpNext,
                             onDownload = onDownload,
-                            onRecentlyPlayed = onRecentlyPlayed,
-                            onMostPlayed = onMostPlayed,
+                            bottomSpacing = 12.dp,
+                        )
+                        expandedPlayedSectionItems(
+                            keyPrefix = "expanded-most-played",
+                            title = "MOST PLAYED",
+                            rows = state.mostPlayedTracks,
+                            onViewAll = onMostPlayed,
+                            metricForRow = { row -> formatHomePlayCount(row.playCount) },
+                            onPlayTracks = onPlayTracks,
+                            onAddToUpNext = onAddToUpNext,
+                            onDownload = onDownload,
+                            showResolvingWhenEmpty = true,
+                            bottomSpacing = 16.dp,
                         )
                     }
                     HomeSection.Random -> {
-                        item(key = "expanded-random", contentType = "expanded-random") {
-                            DesktopRandomPanels(
-                                state = state,
+                        item(key = "expanded-random-artist", contentType = "expanded-random-artist") {
+                            RandomArtistPanel(
+                                artist = state.randomArtists.firstOrNull(),
+                                stats = state.randomArtistStats,
+                                catalogRefreshing = catalogRefreshing,
+                                onArtist = onArtist,
+                                onRefresh = onRefreshArtists,
+                                onPrefetch = {},
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).height(336.dp),
+                            )
+                        }
+                        item(key = "expanded-random-album", contentType = "expanded-random-album") {
+                            RandomAlbumPanel(
+                                album = state.randomAlbums.firstOrNull(),
+                                stats = state.randomAlbumStats,
                                 catalogRefreshing = catalogRefreshing,
                                 albumArtworkFallbacks = albumArtworkFallbacks,
-                                onArtist = onArtist,
                                 onAlbum = onAlbum,
-                                onRefreshArtists = onRefreshArtists,
-                                onRefreshAlbums = onRefreshAlbums,
-                                onPrefetchArtist = {},
-                                onPrefetchAlbum = {},
+                                onRefresh = onRefreshAlbums,
+                                onPrefetch = {},
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).height(336.dp),
                             )
                         }
                     }
@@ -1170,9 +1214,11 @@ private fun ExpandedHomeShelf(
     horizontalSpacing: Dp = 10.dp,
     content: LazyListScope.() -> Unit,
 ) {
+    val rowState = RetainedLazyListStates.remember("mobile-home-shelf:$title")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(title, action, onAction)
         LazyRow(
+            state = rowState,
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
             content = content,
@@ -1532,6 +1578,95 @@ private fun ExpandedRandomAlbumsShelf(
     }
 }
 
+private val HomePlayedCardTopShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+private val HomePlayedCardBottomShape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
+
+/**
+ * Emits each Played table's header and individual rows as separate LazyColumn items so scrolling
+ * into Recently Played / Most Played composes 1 row per frame instead of 10 rows in a single frame.
+ */
+private fun LazyListScope.expandedPlayedSectionItems(
+    keyPrefix: String,
+    title: String,
+    rows: List<HomePlayedTrack>,
+    onViewAll: () -> Unit,
+    metricForRow: @Composable (HomePlayedTrack) -> String,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onAddToUpNext: (Track) -> Unit,
+    onDownload: (Track) -> Unit,
+    showResolvingWhenEmpty: Boolean = false,
+    bottomSpacing: Dp = 16.dp,
+) {
+    val visibleRows = rows.take(HomePlayedPanelMaxRows)
+    if (visibleRows.isEmpty()) {
+        item(key = "$keyPrefix-empty", contentType = "expanded-played-empty") {
+            Box(Modifier.padding(bottom = bottomSpacing)) {
+                HomePlayedTablePanel(
+                    title = title,
+                    rows = emptyList(),
+                    onViewAll = onViewAll,
+                    metricForRow = metricForRow,
+                    onPlayTracks = onPlayTracks,
+                    onAddToUpNext = onAddToUpNext,
+                    onDownload = onDownload,
+                    showResolving = showResolvingWhenEmpty && LocalMostPlayedResolving.current,
+                )
+            }
+        }
+        return
+    }
+    item(key = "$keyPrefix-header", contentType = "expanded-played-header") {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(HomePlayedCardTopShape)
+                .background(PhoebeUi.panel)
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+        ) {
+            SectionHeader(title, "View all", onViewAll)
+        }
+    }
+    itemsIndexed(
+        items = visibleRows,
+        key = { index, row -> "$keyPrefix-row:$index:${row.track.id}" },
+        contentType = { _, _ -> "expanded-played-row" },
+    ) { index, row ->
+        val tracks = remember(rows) { rows.map { it.track } }
+        val isLast = index == visibleRows.lastIndex
+        val containerModifier = if (isLast) {
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = bottomSpacing)
+                .clip(HomePlayedCardBottomShape)
+                .background(PhoebeUi.panel)
+                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .background(PhoebeUi.panel)
+                .padding(horizontal = 14.dp)
+        }
+        Column(containerModifier) {
+            if (index > 0) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(PhoebeUi.border),
+                )
+            }
+            HomePlayedTableRow(
+                rank = index + 1,
+                row = row,
+                metric = metricForRow(row),
+                onPlay = { onPlayTracks(tracks, index) },
+                onAddToUpNext = { onAddToUpNext(row.track) },
+                onDownload = { onDownload(row.track) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun ExpandedPlayedTables(
     state: HomeUiState,
@@ -1591,7 +1726,7 @@ private fun HomePlayedTablePanel(
             }
             rows.isEmpty() -> HomeEmptyState("Play history will appear here.")
             else -> {
-                val tracks = rows.map { it.track }
+                val tracks = remember(rows) { rows.map { it.track } }
                 Column(Modifier.fillMaxWidth()) {
                     rows.take(HomePlayedPanelMaxRows).forEachIndexed { index, row ->
                         if (index > 0) {
@@ -3060,6 +3195,13 @@ private fun CollectionActionTile(
     }
 }
 
+private val HomeMixPosterShape = RoundedCornerShape(8.dp)
+private val HomeMixPosterScrimBrush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.18f),
+    0.45f to Color.Transparent,
+    1f to Color.Black.copy(alpha = 0.86f),
+)
+
 @Composable
 private fun HomeMixPosterCard(
     title: String,
@@ -3072,14 +3214,13 @@ private fun HomeMixPosterCard(
     onClick: () -> Unit,
 ) {
     val colors = rememberHomeActionColors(icon)
-    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier
             .aspectRatio(HomeMixCardAspectRatio)
-            .clip(shape)
+            .clip(HomeMixPosterShape)
             .combinedClickable(enabled = enabled && !loading, onClick = onClick)
             .background(Color.Black)
-            .border(BorderStroke(1.dp, colors.border.copy(alpha = 0.68f)), shape),
+            .border(BorderStroke(1.dp, colors.border.copy(alpha = 0.68f)), HomeMixPosterShape),
     ) {
         Image(
             painter = painterResource(artwork),
@@ -3090,13 +3231,7 @@ private fun HomeMixPosterCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.18f),
-                        0.45f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.86f),
-                    ),
-                ),
+                .background(HomeMixPosterScrimBrush),
         )
         Text(
             text = if (loading) "LOADING" else titleFormatter(title),
@@ -3436,7 +3571,7 @@ private fun RecentPlayedPanel(
         if (state.recentlyPlayedTracks.isEmpty()) {
             HomeEmptyState("Nothing here yet. Play something and your recent listening history will appear.")
         } else {
-            val tracks = state.recentlyPlayedTracks.map { it.track }
+            val tracks = remember(state.recentlyPlayedTracks) { state.recentlyPlayedTracks.map { it.track } }
             state.recentlyPlayedTracks.take(maxRows).forEachIndexed { index, row ->
                 HomePlayedTrackRow(
                     track = row.track,
@@ -3685,11 +3820,14 @@ private fun RandomMetric(
         if (loading) {
             HomeStatLoadingBar(Modifier.fillMaxWidth().height(11.dp))
         } else {
-            AutoScrollingText(
+            Text(
                 text = value,
                 color = PhoebeUi.primaryText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
@@ -3885,7 +4023,7 @@ private fun MostPlayedPanel(
                 HomeEmptyState("Your most-played tracks will appear here after you've listened for a while.")
             }
         } else {
-            val tracks = rows.map { it.track }
+            val tracks = remember(rows) { rows.map { it.track } }
             rows.take(maxRows).forEachIndexed { index, row ->
                 HomePlayedTrackRow(
                     track = row.track,

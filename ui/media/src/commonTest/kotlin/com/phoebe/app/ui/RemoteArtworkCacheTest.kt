@@ -599,10 +599,12 @@ class RemoteArtworkCacheTest {
 
         val transcodeLan =
             "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token"
-        assertEquals(listOf(transcodeLan), fromStale)
+        val directLan =
+            "http://192.168.1.9:32400/library/metadata/1/thumb/2?X-Plex-Token=token"
+        assertEquals(listOf(transcodeLan, directLan), fromStale)
         assertEquals(fromStale, fromRelative)
         assertTrue(fromStale.none { it.contains("23-239-17-63") })
-        assertEquals(1, fromStale.map { it.substringBefore("/photo") }.distinct().size)
+        assertEquals(1, fromStale.map { it.substringBefore("/photo").substringBefore("/library") }.distinct().size)
     }
 
     @Test
@@ -622,6 +624,8 @@ class RemoteArtworkCacheTest {
             listOf(
                 "http://192.168.1.9:32400/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
                 "https://45-79-210-225.abc.plex.direct:8443/photo/:/transcode?width=160&height=160&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&X-Plex-Token=token",
+                "http://192.168.1.9:32400/library/metadata/1/thumb/2?X-Plex-Token=token",
+                "https://45-79-210-225.abc.plex.direct:8443/library/metadata/1/thumb/2?X-Plex-Token=token",
             ),
             fetchUrls,
         )
@@ -647,6 +651,29 @@ class RemoteArtworkCacheTest {
                 liveOrigin = "http://192.168.1.9:32400",
                 plexToken = null,
             ),
+        )
+    }
+
+    @Test
+    fun artworkOriginFetchCandidatesIncludeDirectOriginalFallbackForHeroPlexArtwork() {
+        ArtworkAuthHolder.update("token")
+        val candidates = artworkOriginFetchCandidates(
+            sourceUrl = "/library/metadata/42/thumb/99",
+            maxDecodeDimension = HeroArtworkMaxDecodeDimension,
+            liveOrigin = "http://192.168.1.9:32400",
+            plexToken = "token",
+        ).map { it.fetchUrl }
+
+        assertEquals(
+            listOf(
+                "http://192.168.1.9:32400/photo/:/transcode?width=1024&height=1024&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F42%2Fthumb%2F99&X-Plex-Token=token",
+                "http://192.168.1.9:32400/library/metadata/42/thumb/99?X-Plex-Token=token",
+            ),
+            candidates,
+        )
+        assertEquals(
+            "phoebe-art:/library/metadata/42/thumb/99",
+            fastUnsizedPlexArtworkCacheKey("/library/metadata/42/thumb/99", null),
         )
     }
 }

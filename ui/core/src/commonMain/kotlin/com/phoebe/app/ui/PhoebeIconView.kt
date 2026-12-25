@@ -2,14 +2,18 @@ package com.phoebe.app.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
+import coil3.compose.asPainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -18,6 +22,8 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
 import phoebe.ui.core.generated.resources.Res
 
 private val iconSvgBytesCache = mutableMapOf<String, ByteArray>()
+private val iconPainterCache = mutableMapOf<String, Painter>()
+private val iconSvgDecoderFactory = SvgDecoder.Factory(renderToBitmap = true)
 
 /**
  * Eagerly fill [iconSvgBytesCache] so the first composition resolves every icon synchronously.
@@ -46,25 +52,41 @@ fun PhoebeIconView(
     filled: Boolean = false,
 ) {
     val resourcePath = icon.svgResourcePath(filled) ?: return
-    val bytes = rememberIconSvgBytes(resourcePath) ?: return
-    val context = LocalPlatformContext.current
-    // The SvgDecoder comes from the request below, so the platform singleton loader is enough.
-    // A per-icon loader used to mean every icon owned its own memory cache and the
-    // memoryCacheKey never shared a decoded SVG across instances.
-    val request = remember(context, resourcePath, bytes) {
-        ImageRequest.Builder(context)
-            .data(bytes)
-            .memoryCacheKey(resourcePath)
-            .diskCachePolicy(CachePolicy.DISABLED)
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
+    // Fast path: once an icon SVG has been decoded to a bitmap Painter, reuse it synchronously
+    // with zero Coil ImageRequest/AsyncImagePainter coroutines or GPU re-uploads per list row.
+    val cachedPainter = iconPainterCache[resourcePath]
+    val painter: Painter = if (cachedPainter != null) {
+        cachedPainter
+    } else {
+        val bytes = rememberIconSvgBytes(resourcePath) ?: return
+        val context = LocalPlatformContext.current
+        val request = remember(context, resourcePath, bytes) {
+            ImageRequest.Builder(context)
+                .data(bytes)
+                .memoryCacheKey(resourcePath)
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .decoderFactory(iconSvgDecoderFactory)
+                .build()
+        }
+        val asyncPainter = rememberAsyncImagePainter(model = request)
+        val painterState by asyncPainter.state.collectAsState()
+        val successState = painterState as? AsyncImagePainter.State.Success
+        if (successState != null) {
+            val resolved = remember(resourcePath, successState) {
+                successState.result.image.asPainter(context)
+            }
+            iconPainterCache[resourcePath] = resolved
+            resolved
+        } else {
+            asyncPainter
+        }
     }
-    val painter = rememberAsyncImagePainter(model = request)
+    val colorFilter = remember(tint) { ColorFilter.tint(tint) }
     Image(
         painter = painter,
         contentDescription = null,
         modifier = modifier,
-        colorFilter = ColorFilter.tint(tint),
+        colorFilter = colorFilter,
         contentScale = ContentScale.Fit,
     )
 }
