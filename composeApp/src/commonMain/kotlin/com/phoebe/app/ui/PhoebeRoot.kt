@@ -349,6 +349,7 @@ fun PhoebeRoot(
     homeScreenLayoutMode: HomeScreenLayoutMode = HomeScreenLayoutMode.Default,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit = {},
     navigationPath: String? = null,
+    navigationRevisionProvider: (() -> Int)? = null,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)? = null,
 ) {
     PhoebeRootStateHolder(
@@ -362,6 +363,7 @@ fun PhoebeRoot(
         homeScreenLayoutMode = homeScreenLayoutMode,
         onHomeScreenLayoutModeChange = onHomeScreenLayoutModeChange,
         navigationPath = navigationPath,
+        navigationRevisionProvider = navigationRevisionProvider,
         onNavigationPathChange = onNavigationPathChange,
     )
 }
@@ -379,6 +381,7 @@ private fun PhoebeRootStateHolder(
     homeScreenLayoutMode: HomeScreenLayoutMode,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit,
     navigationPath: String?,
+    navigationRevisionProvider: (() -> Int)?,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)?,
 ) {
     val session by state.session.collectAsState()
@@ -539,9 +542,17 @@ private fun PhoebeRootStateHolder(
     val canonicalNavigationPath = remember(currentRoute, routeResolution) {
         currentRoute.toPhoebeWebPath(routeResolution)
     }
+    val capturedNavigationRevision = navigationRevisionProvider?.invoke()
     val currentOnNavigationPathChange by rememberUpdatedState(onNavigationPathChange)
     LaunchedEffect(canonicalNavigationPath, currentRoute) {
         val onPathChange = currentOnNavigationPathChange ?: return@LaunchedEffect
+        // A browser popstate may have advanced the route while this effect was waiting
+        // to run. Don't let the stale route publish over the newer browser history URL.
+        if (navigationRevisionProvider != null &&
+            navigationRevisionProvider.invoke() != capturedNavigationRevision
+        ) {
+            return@LaunchedEffect
+        }
         val routeChanged = lastPublishedNavigationRoute != null &&
             lastPublishedNavigationRoute != currentRoute
         val replace = replaceNextNavigationPath || !routeChanged
