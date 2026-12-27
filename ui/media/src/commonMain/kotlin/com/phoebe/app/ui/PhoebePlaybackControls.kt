@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.phoebe.app.domain.Track
 import com.phoebe.app.domain.isLocalMediaPlayback
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.max
 
 private const val TimelineBufferFallbackTickMs = 500L
@@ -389,23 +390,54 @@ fun ProgressLine(
                 return rawMs.coerceIn(0L, maxSeekMs)
             }
             awaitEachGesture {
-                val down = awaitFirstDown()
-                down.consume()
-                var scrubMs = offsetToMs(down.position.x)
-                scrubPositionMs = scrubMs
+                val down = awaitFirstDown(requireUnconsumed = false)
                 val pointerId = down.id
+                val touchSlop = viewConfiguration.touchSlop
+                var scrubMs = offsetToMs(down.position.x)
+                var isHorizontalScrub = false
+                var abandonedForVerticalDrag = false
                 while (true) {
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == pointerId }
-                    if (change == null || !change.pressed) {
-                        committedSeekMs = scrubMs
-                        latestOnSeek.value?.invoke(scrubMs)
+                    if (change == null) {
                         scrubPositionMs = null
                         break
                     }
-                    scrubMs = offsetToMs(change.position.x)
-                    scrubPositionMs = scrubMs
-                    change.consume()
+                    if (!change.pressed) {
+                        if (!abandonedForVerticalDrag) {
+                            committedSeekMs = scrubMs
+                            latestOnSeek.value?.invoke(scrubMs)
+                        }
+                        scrubPositionMs = null
+                        break
+                    }
+                    if (isHorizontalScrub) {
+                        change.consume()
+                        scrubMs = offsetToMs(change.position.x)
+                        scrubPositionMs = scrubMs
+                        continue
+                    }
+                    if (abandonedForVerticalDrag) continue
+                    if (change.isConsumed) {
+                        // Another gesture handler took ownership; do not seek.
+                        abandonedForVerticalDrag = true
+                        scrubPositionMs = null
+                        continue
+                    }
+                    val total = change.position - down.position
+                    if (total.getDistance() >= touchSlop) {
+                        if (abs(total.x) > abs(total.y)) {
+                            // Commit to seeking only once the drag is clearly horizontal.
+                            isHorizontalScrub = true
+                            change.consume()
+                            scrubMs = offsetToMs(change.position.x)
+                            scrubPositionMs = scrubMs
+                        } else {
+                            // Vertical swipes belong to player/queue drag handling, never seeking.
+                            abandonedForVerticalDrag = true
+                            scrubPositionMs = null
+                        }
+                    }
                 }
             }
         }
