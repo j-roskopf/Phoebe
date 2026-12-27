@@ -417,7 +417,7 @@ fun MobilePlayer(
                 e >= 0.96f && metricsState.value.pinProgress(f) <= 0.04f
             }
         }
-        var artworkAspectFit by remember(track?.id) { mutableStateOf(false) }
+        var artworkAspectFit by remember { mutableStateOf(false) }
         var artworkFlipRotation by remember(track?.id) { mutableFloatStateOf(0f) }
         val aspectFitAnimatable = remember { Animatable(0f) }
         LaunchedEffect(canToggleArtworkAspectFit) {
@@ -1440,10 +1440,18 @@ private fun SharedArtworkViewport(
     val cornerCache = remember { CachedUniformRoundedShape() }
     Layout(
         content = content,
-        modifier = modifier
+        modifier = Modifier
+            // Position the layout itself (not just its draw layer) so pointer hit-testing
+            // and semantics track the visible artwork viewport in every state, including
+            // the inset aspect-fit mode.
+            .offset {
+                IntOffset(
+                    x = viewportXProvider().roundToInt(),
+                    y = viewportYProvider().roundToInt(),
+                )
+            }
+            .then(modifier)
             .graphicsLayer {
-                translationX = viewportXProvider()
-                translationY = viewportYProvider()
                 val a = alphaProvider()
                 alpha = if (a > 0.995f) 1f else a
                 val r = cornerRadiusPxProvider()

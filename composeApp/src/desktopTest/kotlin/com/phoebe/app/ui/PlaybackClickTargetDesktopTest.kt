@@ -31,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.phoebe.app.domain.Album
@@ -961,6 +962,34 @@ class PlaybackClickTargetDesktopTest {
         }
 
         assertEquals(59_500L, seekPositionMs)
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun desktopProgressLineIgnoresVerticalDrags() = runDesktopComposeUiTest(width = 420, height = 80) {
+        val seekHistory = mutableListOf<Long>()
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(420.dp, 80.dp)) {
+                    ProgressLine(
+                        positionMs = 0L,
+                        bufferedPositionMs = 0L,
+                        durationMs = 60_000L,
+                        waveformSeed = "desktop-progress-vertical-drag",
+                        modifier = Modifier.size(width = 400.dp, height = 48.dp),
+                        onSeek = { seekHistory += it },
+                        barHeight = 20.dp,
+                    )
+                }
+            }
+        }
+
+        onNodeWithContentDescription("Playback progress, 0:00 of 1:00").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 200f, durationMillis = 250)
+        }
+
+        assertTrue(seekHistory.isEmpty(), "Vertical drag on the progress bar must not seek: $seekHistory")
     }
 
     /**

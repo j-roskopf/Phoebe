@@ -391,6 +391,9 @@ internal fun computeMobilePlayerLayoutMetrics(
  *
  * Negative [velocityYPxPerSec] means flinging upward (expanding the queue);
  * positive [velocityYPxPerSec] means flinging downward (collapsing the queue).
+ *
+ * A single swipe advances or retreats at most one stop, so the Peek (State 3) stop is
+ * never skipped over even on a fast fling or a long drag.
  */
 internal fun resolveMobileQueueSnapStage(
     currentFraction: Float,
@@ -401,34 +404,44 @@ internal fun resolveMobileQueueSnapStage(
     val fraction = currentFraction.coerceIn(0f, 1f)
     val peek = peekFraction.coerceIn(0.2f, 0.8f)
 
-    // Strong, deliberate fling skips intermediate stop.
-    if (velocityYPxPerSec < -1800f) return MobilePlayerQueueStage.Expanded
-    if (velocityYPxPerSec > 1800f) return MobilePlayerQueueStage.Collapsed
-
-    // Moderate upward fling advances one stop (or finishes to Expanded if already past Peek).
-    if (velocityYPxPerSec < -260f) {
-        return when {
-            fraction > peek + 0.10f -> MobilePlayerQueueStage.Expanded
-            startStage == MobilePlayerQueueStage.Peek -> MobilePlayerQueueStage.Expanded
-            else -> MobilePlayerQueueStage.Peek
-        }
-    }
-
-    // Moderate downward fling retreats one stop (or finishes to Collapsed if already below Peek).
-    if (velocityYPxPerSec > 260f) {
-        return when {
-            fraction < peek - 0.10f -> MobilePlayerQueueStage.Collapsed
-            startStage == MobilePlayerQueueStage.Peek -> MobilePlayerQueueStage.Collapsed
-            else -> MobilePlayerQueueStage.Peek
-        }
-    }
-
-    // Low-velocity release: settle to nearest anchor.
     val collapsedToPeekMid = peek * 0.5f
     val peekToExpandedMid = (peek + 1f) * 0.5f
-    return when {
+    val nearestStage = when {
         fraction < collapsedToPeekMid -> MobilePlayerQueueStage.Collapsed
         fraction < peekToExpandedMid -> MobilePlayerQueueStage.Peek
         else -> MobilePlayerQueueStage.Expanded
+    }
+    val start = startStage ?: nearestStage
+
+    val target = when {
+        // Strong, deliberate fling commits to the end stop in that direction.
+        velocityYPxPerSec < -1800f -> MobilePlayerQueueStage.Expanded
+        velocityYPxPerSec > 1800f -> MobilePlayerQueueStage.Collapsed
+
+        // Moderate upward fling advances one stop (or finishes to Expanded if already past Peek).
+        velocityYPxPerSec < -260f -> when {
+            fraction > peek + 0.10f -> MobilePlayerQueueStage.Expanded
+            start == MobilePlayerQueueStage.Peek -> MobilePlayerQueueStage.Expanded
+            else -> MobilePlayerQueueStage.Peek
+        }
+
+        // Moderate downward fling retreats one stop (or finishes to Collapsed if already below Peek).
+        velocityYPxPerSec > 260f -> when {
+            fraction < peek - 0.10f -> MobilePlayerQueueStage.Collapsed
+            start == MobilePlayerQueueStage.Peek -> MobilePlayerQueueStage.Collapsed
+            else -> MobilePlayerQueueStage.Peek
+        }
+
+        // Low-velocity release: settle to nearest anchor.
+        else -> nearestStage
+    }
+
+    // Never let one swipe skip over the Peek (State 3) stop.
+    return when (start) {
+        MobilePlayerQueueStage.Collapsed ->
+            if (target == MobilePlayerQueueStage.Expanded) MobilePlayerQueueStage.Peek else target
+        MobilePlayerQueueStage.Expanded ->
+            if (target == MobilePlayerQueueStage.Collapsed) MobilePlayerQueueStage.Peek else target
+        MobilePlayerQueueStage.Peek -> target
     }
 }

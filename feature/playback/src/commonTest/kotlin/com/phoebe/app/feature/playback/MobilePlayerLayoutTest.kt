@@ -91,14 +91,36 @@ class MobilePlayerLayoutTest {
     fun snapStageResolutionHandlesFlingsAndSlowReleasesAcrossThreeStops() {
         val peek = 0.42f
 
-        // Fast upward fling skips Peek straight to Expanded
+        // Fast upward fling from Collapsed still stops at Peek (State 3)
         assertEquals(
-            MobilePlayerQueueStage.Expanded,
+            MobilePlayerQueueStage.Peek,
             resolveMobileQueueSnapStage(
                 currentFraction = 0.10f,
                 peekFraction = peek,
                 velocityYPxPerSec = -2200f,
                 startStage = MobilePlayerQueueStage.Collapsed,
+            ),
+        )
+
+        // Long slow drag past Peek from Collapsed also settles on Peek
+        assertEquals(
+            MobilePlayerQueueStage.Peek,
+            resolveMobileQueueSnapStage(
+                currentFraction = 0.85f,
+                peekFraction = peek,
+                velocityYPxPerSec = 0f,
+                startStage = MobilePlayerQueueStage.Collapsed,
+            ),
+        )
+
+        // Fast upward fling from Peek advances to Expanded
+        assertEquals(
+            MobilePlayerQueueStage.Expanded,
+            resolveMobileQueueSnapStage(
+                currentFraction = peek,
+                peekFraction = peek,
+                velocityYPxPerSec = -2200f,
+                startStage = MobilePlayerQueueStage.Peek,
             ),
         )
 
@@ -124,14 +146,36 @@ class MobilePlayerLayoutTest {
             ),
         )
 
-        // Fast downward fling skips Peek straight to Collapsed
+        // Fast downward fling from Expanded still stops at Peek (State 3)
         assertEquals(
-            MobilePlayerQueueStage.Collapsed,
+            MobilePlayerQueueStage.Peek,
             resolveMobileQueueSnapStage(
                 currentFraction = 0.90f,
                 peekFraction = peek,
                 velocityYPxPerSec = 2200f,
                 startStage = MobilePlayerQueueStage.Expanded,
+            ),
+        )
+
+        // Long slow drag below Peek from Expanded also settles on Peek
+        assertEquals(
+            MobilePlayerQueueStage.Peek,
+            resolveMobileQueueSnapStage(
+                currentFraction = 0.15f,
+                peekFraction = peek,
+                velocityYPxPerSec = 0f,
+                startStage = MobilePlayerQueueStage.Expanded,
+            ),
+        )
+
+        // Fast downward fling from Peek collapses to Collapsed
+        assertEquals(
+            MobilePlayerQueueStage.Collapsed,
+            resolveMobileQueueSnapStage(
+                currentFraction = peek,
+                peekFraction = peek,
+                velocityYPxPerSec = 2200f,
+                startStage = MobilePlayerQueueStage.Peek,
             ),
         )
 

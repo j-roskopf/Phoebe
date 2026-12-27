@@ -2,6 +2,9 @@ package com.phoebe.app.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.phoebe.app.domain.RepeatMode
@@ -270,6 +274,51 @@ class MobilePlayerFourStateDesktopTest {
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     @Test
+    fun verticalSwipeStartingOnProgressBarChangesStageWithoutSeeking() = runDesktopComposeUiTest(width = 412, height = 915) {
+        val tracks = sampleTracks()
+        val seekHistory = mutableListOf<Long>()
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(412.dp, 915.dp)) {
+                    MobilePlayer(
+                        track = tracks.first(),
+                        upNext = tracks.drop(1),
+                        isPlaying = true,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        positionMs = 64_000L,
+                        bufferedPositionMs = 120_000L,
+                        currentIndex = 0,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onSeek = { seekHistory += it },
+                        onPlayQueue = {},
+                        onMoveUpNext = { _, _ -> },
+                        onRemoveUpNext = {},
+                        onBack = {},
+                        onSwipeDismiss = {},
+                        expansionFraction = 1f,
+                        initialQueueStage = MobilePlayerQueueStage.Collapsed,
+                    )
+                }
+            }
+        }
+
+        onNodeWithContentDescription("Playback progress", substring = true).performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 220f, durationMillis = 300)
+        }
+        waitForIdle()
+
+        assertTrue(seekHistory.isEmpty(), "Swiping up from the progress bar must not seek: $seekHistory")
+        onNodeWithText("Burn, Burn, Burn").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
     fun fullScreenArtworkTapTogglesAspectFitAndLongPressFlipClearsChrome() = runDesktopComposeUiTest(width = 412, height = 915) {
         val tracks = sampleTracks()
 
@@ -334,6 +383,67 @@ class MobilePlayerFourStateDesktopTest {
             artistRowBounds.top > collapseButtonBounds.bottom,
             "Flipped card content ($artistRowBounds) should sit below top overlay bar ($collapseButtonBounds)",
         )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun horizontalSwipeOnArtworkStillSkipsAfterAspectFitToggle() = runDesktopComposeUiTest(width = 412, height = 915) {
+        val tracks = sampleTracks()
+        val skipped = mutableListOf<Int>()
+        var trackIndex by mutableStateOf(0)
+
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(412.dp, 915.dp)) {
+                    MobilePlayer(
+                        track = tracks[trackIndex],
+                        upNext = tracks.drop(trackIndex + 1),
+                        isPlaying = true,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        positionMs = 64_000L,
+                        bufferedPositionMs = 120_000L,
+                        currentIndex = trackIndex,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onSkipQueueBy = { delta ->
+                            skipped += delta
+                            trackIndex = (trackIndex + delta).coerceIn(0, tracks.lastIndex)
+                        },
+                        onShuffle = {},
+                        onRepeat = {},
+                        onSeek = {},
+                        onPlayQueue = {},
+                        onMoveUpNext = { _, _ -> },
+                        onRemoveUpNext = {},
+                        onBack = {},
+                        onSwipeDismiss = {},
+                        expansionFraction = 1f,
+                        initialQueueStage = MobilePlayerQueueStage.Collapsed,
+                    )
+                }
+            }
+        }
+
+        val artworkDesc = "Album artwork. Swipe left for next track, swipe right for previous track."
+        onNodeWithContentDescription(artworkDesc).performTouchInput {
+            swipeLeft()
+        }
+        waitForIdle()
+        assertEquals(listOf(1), skipped, "Full-bleed artwork swipe should skip to next track")
+
+        onNodeWithContentDescription(artworkDesc).performClick()
+        waitForIdle()
+
+        onNodeWithContentDescription(artworkDesc).performTouchInput {
+            swipeLeft()
+        }
+        waitForIdle()
+        assertEquals(listOf(1, 1), skipped, "Aspect-fit artwork swipe should skip to next track")
+        val postSwipeBounds = onNodeWithContentDescription(artworkDesc).getBoundsInRoot()
+        assertTrue(postSwipeBounds.top > 45.dp, "Aspect-fit artwork should persist across a track swipe ($postSwipeBounds)")
+        assertTrue(postSwipeBounds.left >= 14.dp, "Aspect-fit artwork should stay inset after a track swipe ($postSwipeBounds)")
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
