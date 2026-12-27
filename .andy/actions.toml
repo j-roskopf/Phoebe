@@ -1,0 +1,71 @@
+# Repo-committed actions for Andy.
+version = 1
+
+[[projects]]
+id = "proj-phoebe"
+name = "Phoebe"
+contextDir = "."
+env = { }
+
+[[actions]]
+id = "act-phoebe-desktop"
+projectId = "proj-phoebe"
+name = "Desktop"
+icon = "run"
+command = "./gradlew :composeApp:run"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-ios"
+projectId = "proj-phoebe"
+name = "iOS"
+icon = "run"
+command = "./scripts/run-ios-simulator.sh"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-web"
+projectId = "proj-phoebe"
+name = "Web"
+icon = "debug"
+command = "./gradlew :composeApp:wasmJsBrowserDevelopmentRun"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-backend"
+projectId = "proj-phoebe"
+name = "Phoebe Backend"
+icon = "run"
+command = "set -a; [ ! -f .env.backend.local ] || . ./.env.backend.local; [ ! -f .env.events.local ] || . ./.env.events.local; set +a; ./gradlew :backend:app:run"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-publish-backend"
+projectId = "proj-phoebe"
+name = "Publish Phoebe Backend"
+icon = "run"
+command = "scripts/deploy-phoebe-backend-vercel.sh --prod --yes"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-screenshots"
+projectId = "proj-phoebe"
+name = "Screenshots"
+icon = "test"
+command = "./gradlew :composeApp:recordRoborazziAndroidHostTest :composeApp:recordRoborazziDesktop && npm run web:screenshots:update"
+cwd = ""
+env = { }
+
+[[actions]]
+id = "act-phoebe-android"
+projectId = "proj-phoebe"
+name = "Android"
+icon = "run"
+command = "./gradlew :androidApp:installDebug && adb shell monkey -p com.phoebe.app.debug -c android.intent.category.LAUNCHER 1"
+cwd = ""
+env = { }

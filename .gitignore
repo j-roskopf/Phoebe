@@ -26,7 +26,10 @@ iosApp/Vendor/GoogleCastSDK/
 iosApp/Configuration/GoogleCast.xcconfig
 .vercel
 .env*
-.andy
+.andy/
+!/.andy/
+/.andy/*
+!/.andy/actions.toml
 # projectM source checkouts + CMake build trees (CI builds these)
 third_party/projectm/
 third_party/projectm-*/
