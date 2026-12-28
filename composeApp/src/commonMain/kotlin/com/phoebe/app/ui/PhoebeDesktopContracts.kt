@@ -10,6 +10,7 @@ import com.phoebe.app.feature.home.HomeUiState
 import com.phoebe.app.feature.home.HomePosterLoadingState
 import com.phoebe.app.feature.library.LibraryFilterTab
 import com.phoebe.app.feature.library.LibraryViewMode
+import com.phoebe.app.feature.playback.DesktopNowPlayingPanelState
 import com.phoebe.app.feature.radio.RadioRouteMode
 import com.phoebe.app.feature.settings.SettingsCategory
 import com.phoebe.app.feature.settings.DownloadManagerUiSummary
@@ -99,6 +100,7 @@ internal data class PlaybackUiState(
     val visualizerPreset: NowPlayingVisualizerPreset = NowPlayingVisualizerPreset.Default,
     val showUltimateGuitarButton: Boolean = true,
     val effectiveStreamingQuality: StreamingQuality = StreamingQuality.Original,
+    val panelState: DesktopNowPlayingPanelState = DesktopNowPlayingPanelState(),
 )
 
 internal data class PlaybackActions(
@@ -128,6 +130,7 @@ internal data class PlaybackActions(
     val onMoveUpNext: (Int, Int) -> Unit,
     val onRemoveUpNext: (Int) -> Unit,
     val onRetryLyrics: () -> Unit = {},
+    val onPanelStateChange: (DesktopNowPlayingPanelState) -> Unit = {},
 )
 
 internal data class BrowseUiState(

@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.phoebe.app.ui.DesktopKeyboardShortcutsEffect
+import com.phoebe.app.feature.playback.DesktopNowPlayingCompanionTab
+import com.phoebe.app.feature.playback.DesktopNowPlayingPanelState
 import com.phoebe.app.feature.playback.GlobalMediaKeysEffect
 import com.phoebe.app.ui.HomeScreenLayoutMode
 import com.phoebe.app.ui.PhoebePaletteDark
@@ -51,6 +53,7 @@ private const val AppearanceThemeFile = "appearance_theme"
 private const val AppearanceTintFile = "appearance_tint"
 private const val AppearanceDesignFile = "appearance_design"
 private const val HomeScreenLayoutModeFile = "home_screen_layout_mode"
+private const val DesktopNowPlayingPanelFile = "desktop_now_playing_panels"
 
 /**
  * Four small file reads should take milliseconds. If they have not landed by now the storage
@@ -106,6 +109,66 @@ private suspend fun readStoredAppearance(storage: PlatformStorage): StoredAppear
         ),
     )
 }
+
+private suspend fun loadStoredDesktopNowPlayingPanelState(
+    scope: CoroutineScope,
+    storage: PlatformStorage,
+    timeoutMs: Long,
+): DesktopNowPlayingPanelState? {
+    val pending = scope.async {
+        runCatching { readStoredDesktopNowPlayingPanelState(storage) }
+            .onFailure { error ->
+                PhoebeLog.d("App") { "Now Playing panel preferences failed to load: ${error.logDetail()}" }
+            }
+            .getOrNull()
+    }
+    return withTimeoutOrNull(timeoutMs) { pending.await() }
+}
+
+private suspend fun readStoredDesktopNowPlayingPanelState(
+    storage: PlatformStorage,
+): DesktopNowPlayingPanelState =
+    decodeDesktopNowPlayingPanelState(storage.readText(DesktopNowPlayingPanelFile))
+
+/**
+ * Keep the whole selection in one forward-tolerant record so a write is atomic:
+ * `tab|rail|lyrics|queue`. Unknown or malformed parts fall back to the defaults.
+ */
+private fun decodeDesktopNowPlayingPanelState(value: String?): DesktopNowPlayingPanelState {
+    val parts = value?.split('|') ?: return DesktopNowPlayingPanelState()
+    if (parts.size != 4) return DesktopNowPlayingPanelState()
+    return DesktopNowPlayingPanelState(
+        companionTab = when (parts[0].trim().lowercase()) {
+            "lyrics" -> DesktopNowPlayingCompanionTab.Lyrics
+            else -> DesktopNowPlayingCompanionTab.UpNext
+        },
+        companionRailVisible = parts[1].toStoredBoolean(default = true),
+        lyricsVisible = parts[2].toStoredBoolean(default = true),
+        queueVisible = parts[3].toStoredBoolean(default = true),
+    )
+}
+
+private suspend fun writeStoredDesktopNowPlayingPanelState(
+    storage: PlatformStorage,
+    panelState: DesktopNowPlayingPanelState,
+) {
+    storage.writeText(
+        DesktopNowPlayingPanelFile,
+        listOf(
+            panelState.companionTab.name,
+            panelState.companionRailVisible,
+            panelState.lyricsVisible,
+            panelState.queueVisible,
+        ).joinToString(separator = "|"),
+    )
+}
+
+private fun String?.toStoredBoolean(default: Boolean): Boolean =
+    when (this?.trim()?.lowercase()) {
+        "true", "1" -> true
+        "false", "0" -> false
+        else -> default
+    }
 
 private object AppDependencyRuntime {
     private val mutex = Mutex()
@@ -222,6 +285,9 @@ fun App(
     var appearanceDesignId by remember(readyDependencies) { mutableStateOf(PhoebeDesignSystem.Default.id) }
     var appearanceTintId by remember(readyDependencies) { mutableStateOf(PhoebeTintOption.Purple.id) }
     var homeScreenLayoutMode by remember(readyDependencies) { mutableStateOf<HomeScreenLayoutMode?>(null) }
+    var desktopNowPlayingPanelState by remember(readyDependencies) {
+        mutableStateOf(DesktopNowPlayingPanelState())
+    }
 
     // `homeScreenLayoutMode` staying null keeps the whole UI unrendered, so this effect must
     // always resolve it. It previously assigned the mode last, after an unguarded
@@ -246,6 +312,11 @@ fun App(
         appearanceDesignId = stored?.designId ?: PhoebeDesignSystem.Default.id
         appearanceTintId = stored?.tintId
             ?: PhoebeTintOption.defaultForDesign(PhoebeDesignSystem.Default).id
+        desktopNowPlayingPanelState = loadStoredDesktopNowPlayingPanelState(
+            scope = stateScope,
+            storage = readyDependencies.platformStorage,
+            timeoutMs = AppearanceLoadTimeoutMs,
+        ) ?: DesktopNowPlayingPanelState()
         homeScreenLayoutMode = stored?.homeScreenLayoutMode ?: HomeScreenLayoutMode.Default
     }
 
@@ -337,6 +408,16 @@ fun App(
                         readyDependencies.platformStorage.writeText(
                             HomeScreenLayoutModeFile,
                             value.storageValue,
+                        )
+                    }
+                },
+                desktopNowPlayingPanelState = desktopNowPlayingPanelState,
+                onDesktopNowPlayingPanelStateChange = { value ->
+                    desktopNowPlayingPanelState = value
+                    uiScope.launch {
+                        writeStoredDesktopNowPlayingPanelState(
+                            readyDependencies.platformStorage,
+                            value,
                         )
                     }
                 },

@@ -414,11 +414,11 @@ private fun SidebarAccountCard(
 ) {
     val cardShape = RoundedCornerShape(PhoebeUi.shapes.controlRadius)
     val surfaceColor by animateColorAsState(
-        targetValue = if (expanded) PhoebeUi.modalSurface else PhoebeUi.subtleFill,
+        targetValue = if (expanded) PhoebeUi.modalSurface else Color.Transparent,
         label = "sidebarAccountSurface",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (expanded) PhoebeUi.accent.copy(alpha = 0.34f) else PhoebeUi.border,
+        targetValue = if (expanded) PhoebeUi.accent.copy(alpha = 0.34f) else Color.Transparent,
         label = "sidebarAccountBorder",
     )
     val syncActive = LocalCatalogSyncState.current.isActive

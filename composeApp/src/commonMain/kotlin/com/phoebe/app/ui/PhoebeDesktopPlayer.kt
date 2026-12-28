@@ -1207,6 +1207,8 @@ internal fun DesktopPlayer(
                         blurredArtworkAppearance = appSettings.blurredArtworkAppearance,
                         tintedBackgroundGradient = appSettings.tintedBackgroundGradient,
                         effectiveStreamingQuality = playbackState.effectiveStreamingQuality,
+                        panelState = playbackState.panelState,
+                        onPanelStateChange = playbackActions.onPanelStateChange,
                         lyricsTrack = lyricsTrack,
                         lyricsState = lyricsState,
                         playbackActions = playbackActions,
@@ -1246,6 +1248,8 @@ private fun DesktopNowPlayingOverlayHost(
     blurredArtworkAppearance: Boolean,
     tintedBackgroundGradient: Boolean,
     effectiveStreamingQuality: com.phoebe.app.domain.StreamingQuality,
+    panelState: com.phoebe.app.feature.playback.DesktopNowPlayingPanelState,
+    onPanelStateChange: (com.phoebe.app.feature.playback.DesktopNowPlayingPanelState) -> Unit,
     lyricsTrack: Track?,
     lyricsState: com.phoebe.app.domain.LyricsLoadState,
     playbackActions: PlaybackActions,
@@ -1289,6 +1293,7 @@ private fun DesktopNowPlayingOverlayHost(
             blurredArtworkAppearance = blurredArtworkAppearance,
             tintedBackgroundGradient = tintedBackgroundGradient,
             effectiveStreamingQuality = effectiveStreamingQuality,
+            panelState = panelState,
         ),
         actions = DesktopNowPlayingRouteActions(
             onToggle = playbackActions.onToggle,
@@ -1316,6 +1321,7 @@ private fun DesktopNowPlayingOverlayHost(
             onVisualizerPreset = playbackActions.onVisualizerPreset,
             onListenBrainzFeedback = playbackActions.onListenBrainzFeedback,
             onBack = onBack,
+            onPanelStateChange = onPanelStateChange,
         ),
         lyricsContent = { lyricsModifier ->
             DesktopPlayerProgressScope(playerFlow, fallbackPlayer) { positionMs ->
