@@ -100,6 +100,9 @@ private fun rememberResolvedVisualizerPayload(
     return payload
 }
 
+internal fun isVisualizerFullscreenAvailable(preset: NowPlayingVisualizerPreset): Boolean =
+    preset.isVisualizer && ProjectMRenderer.isNativeAvailable() && ProjectMHostGate.healthy
+
 @Composable
 fun NowPlayingVisualizerSurface(
     preset: NowPlayingVisualizerPreset,
@@ -126,6 +129,7 @@ fun NowPlayingVisualizerSurface(
     val effectivePath = presetMilkPath ?: resolved.path
     val effectiveData = presetMilkData ?: resolved.data
     val liveSuspended = suspendRendering && !fullscreen
+    val fullscreenAvailable = isVisualizerFullscreenAvailable(preset)
 
     Box(modifier.clipToBounds()) {
         if (fullscreen) {
@@ -146,8 +150,7 @@ fun NowPlayingVisualizerSurface(
 
         if (!fullscreen &&
             showFullscreenButton &&
-            preset.isVisualizer &&
-            ProjectMRenderer.isNativeAvailable() &&
+            fullscreenAvailable &&
             clampedFullscreenButtonAlpha > 0f
         ) {
             VisualizerIconButton(
@@ -169,30 +172,82 @@ fun NowPlayingVisualizerSurface(
             onDismissRequest = { fullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                NowPlayingVisualizerDisplay(
-                    preset = preset,
-                    track = track,
-                    isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize(),
-                    desktopArtworkConstrained = false,
-                    presetMilkPath = effectivePath,
-                    presetMilkData = effectiveData,
-                    locked = true,
-                    suspendRendering = false,
-                )
-                VisualizerIconButton(
-                    description = "Close full screen visualizer",
-                    onClick = { fullscreen = false },
-                    active = true,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(18.dp)
-                        .zIndex(2f),
-                    icon = PhoebeIcon.Close,
-                )
-            }
+            VisualizerFullscreenContent(
+                preset = preset,
+                track = track,
+                isPlaying = isPlaying,
+                presetMilkPath = effectivePath,
+                presetMilkData = effectiveData,
+                onDismissRequest = { fullscreen = false },
+            )
         }
+    }
+}
+
+/**
+ * Edge-to-edge visualizer-only presentation used by the desktop full-screen control.
+ * Hides all surrounding player chrome and exposes a single close affordance.
+ */
+@Composable
+fun NowPlayingVisualizerFullscreen(
+    preset: NowPlayingVisualizerPreset,
+    track: Track?,
+    isPlaying: Boolean,
+    positionMs: Long,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    presetMilkPath: String? = null,
+    presetMilkData: String? = null,
+) {
+    @Suppress("UNUSED_VARIABLE")
+    val unusedPosition = positionMs
+    val resolved = rememberResolvedVisualizerPayload(
+        preset = preset,
+        shuffleKey = if (preset is NowPlayingVisualizerPreset.Shuffle) track?.id else null,
+    )
+    VisualizerFullscreenContent(
+        preset = preset,
+        track = track,
+        isPlaying = isPlaying,
+        presetMilkPath = presetMilkPath ?: resolved.path,
+        presetMilkData = presetMilkData ?: resolved.data,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun VisualizerFullscreenContent(
+    preset: NowPlayingVisualizerPreset,
+    track: Track?,
+    isPlaying: Boolean,
+    presetMilkPath: String?,
+    presetMilkData: String?,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        NowPlayingVisualizerDisplay(
+            preset = preset,
+            track = track,
+            isPlaying = isPlaying,
+            modifier = Modifier.fillMaxSize(),
+            desktopArtworkConstrained = false,
+            presetMilkPath = presetMilkPath,
+            presetMilkData = presetMilkData,
+            locked = true,
+            suspendRendering = false,
+        )
+        VisualizerIconButton(
+            description = "Close full screen visualizer",
+            onClick = onDismissRequest,
+            active = true,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(18.dp)
+                .zIndex(2f),
+            icon = PhoebeIcon.Close,
+        )
     }
 }
 
