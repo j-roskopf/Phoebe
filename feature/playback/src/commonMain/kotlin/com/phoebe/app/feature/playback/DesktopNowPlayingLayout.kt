@@ -36,6 +36,20 @@ enum class DesktopNowPlayingCompanionTab {
     Lyrics,
 }
 
+/**
+ * User's last companion-panel selection, persisted across launches.
+ *
+ * Widescreen desktop shows the Lyrics and Up Next rails independently, while the narrower
+ * modes share a single rail driven by [companionTab] and [companionRailVisible].
+ */
+@Immutable
+data class DesktopNowPlayingPanelState(
+    val companionTab: DesktopNowPlayingCompanionTab = DesktopNowPlayingCompanionTab.UpNext,
+    val companionRailVisible: Boolean = true,
+    val lyricsVisible: Boolean = true,
+    val queueVisible: Boolean = true,
+)
+
 internal val DesktopNowPlayingWidescreenBreakpoint = 1520.dp
 internal val DesktopNowPlayingDesktopBreakpoint = 1200.dp
 

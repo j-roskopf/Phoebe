@@ -16,9 +16,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -49,6 +51,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,6 +103,7 @@ import com.phoebe.app.domain.StreamingQuality
 import com.phoebe.app.domain.Track
 import com.phoebe.app.domain.UpNextDividerMarker
 import com.phoebe.app.domain.canTogglePlexLike
+import com.phoebe.app.platform.isDesktopPlatform
 import com.phoebe.app.platform.prefersReducedArtworkEffects
 import com.phoebe.app.player.CastState
 import com.phoebe.app.player.StreamingPlaybackPolicyHolder
@@ -127,6 +131,7 @@ import com.phoebe.app.ui.phoebeShellBackground
 import com.phoebe.app.ui.playerHeroArtworkMaxDecodeDimension
 import com.phoebe.app.ui.rememberTimelineBufferedPositionMs
 import com.phoebe.app.ui.trackWaveformSeed
+import com.phoebe.app.ui.windowTopPadding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -189,6 +194,8 @@ fun DesktopNowPlayingView(
     onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit = {},
     onListenBrainzFeedback: (ListenBrainzFeedbackScore) -> Unit = {},
     onBack: () -> Unit,
+    panelState: DesktopNowPlayingPanelState = DesktopNowPlayingPanelState(),
+    onPanelStateChange: (DesktopNowPlayingPanelState) -> Unit = {},
     modifier: Modifier = Modifier,
     lyricsContent: (@Composable (Modifier) -> Unit)? = null,
 ) {
@@ -198,17 +205,35 @@ fun DesktopNowPlayingView(
     val hasEmbeddedLyrics = lyricsContent != null && !isRadio
 
     var equalizerOpen by remember { mutableStateOf(false) }
-    var companionTab by remember { mutableStateOf(DesktopNowPlayingCompanionTab.UpNext) }
-    var companionRailVisible by remember { mutableStateOf(true) }
-    var widescreenLyricsVisible by remember { mutableStateOf(true) }
-    var widescreenQueueVisible by remember { mutableStateOf(true) }
+    var companionTab by remember { mutableStateOf(panelState.companionTab) }
+    var companionRailVisible by remember { mutableStateOf(panelState.companionRailVisible) }
+    var widescreenLyricsVisible by remember { mutableStateOf(panelState.lyricsVisible) }
+    var widescreenQueueVisible by remember { mutableStateOf(panelState.queueVisible) }
     var portraitCompanionExpanded by remember { mutableStateOf(false) }
     var artworkAspectFit by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isRadio) {
-        if (isRadio && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
-            companionTab = DesktopNowPlayingCompanionTab.UpNext
-        }
+    fun updatePanelState(transform: (DesktopNowPlayingPanelState) -> DesktopNowPlayingPanelState) {
+        val current = DesktopNowPlayingPanelState(
+            companionTab = companionTab,
+            companionRailVisible = companionRailVisible,
+            lyricsVisible = widescreenLyricsVisible,
+            queueVisible = widescreenQueueVisible,
+        )
+        val next = transform(current)
+        if (next == current) return
+        companionTab = next.companionTab
+        companionRailVisible = next.companionRailVisible
+        widescreenLyricsVisible = next.lyricsVisible
+        widescreenQueueVisible = next.queueVisible
+        onPanelStateChange(next)
+    }
+
+    // Radio has no lyrics rail; render Up Next without replacing the remembered tab so the
+    // user's Lyrics selection comes back when regular playback resumes.
+    val activeCompanionTab = if (isRadio) {
+        DesktopNowPlayingCompanionTab.UpNext
+    } else {
+        companionTab
     }
 
     PlatformBackHandler(
@@ -315,24 +340,28 @@ fun DesktopNowPlayingView(
             }
             when (spec.mode) {
                 DesktopNowPlayingLayoutMode.WidescreenDesktop -> {
-                    widescreenLyricsVisible = !widescreenLyricsVisible
+                    updatePanelState { it.copy(lyricsVisible = !it.lyricsVisible) }
                 }
                 DesktopNowPlayingLayoutMode.TabletPortrait -> {
-                    if (portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
+                    if (portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics) {
                         portraitCompanionExpanded = false
                     } else {
-                        companionTab = DesktopNowPlayingCompanionTab.Lyrics
+                        updatePanelState { it.copy(companionTab = DesktopNowPlayingCompanionTab.Lyrics) }
                         portraitCompanionExpanded = true
                     }
                 }
                 DesktopNowPlayingLayoutMode.TabletLandscape,
                 DesktopNowPlayingLayoutMode.Desktop,
                 -> {
-                    if (companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
-                        companionRailVisible = false
+                    if (companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics) {
+                        updatePanelState { it.copy(companionRailVisible = false) }
                     } else {
-                        companionTab = DesktopNowPlayingCompanionTab.Lyrics
-                        companionRailVisible = true
+                        updatePanelState {
+                            it.copy(
+                                companionTab = DesktopNowPlayingCompanionTab.Lyrics,
+                                companionRailVisible = true,
+                            )
+                        }
                     }
                 }
             }
@@ -341,24 +370,28 @@ fun DesktopNowPlayingView(
         fun handleUpNextToggle() {
             when (spec.mode) {
                 DesktopNowPlayingLayoutMode.WidescreenDesktop -> {
-                    widescreenQueueVisible = !widescreenQueueVisible
+                    updatePanelState { it.copy(queueVisible = !it.queueVisible) }
                 }
                 DesktopNowPlayingLayoutMode.TabletPortrait -> {
-                    if (portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.UpNext) {
+                    if (portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext) {
                         portraitCompanionExpanded = false
                     } else {
-                        companionTab = DesktopNowPlayingCompanionTab.UpNext
+                        updatePanelState { it.copy(companionTab = DesktopNowPlayingCompanionTab.UpNext) }
                         portraitCompanionExpanded = true
                     }
                 }
                 DesktopNowPlayingLayoutMode.TabletLandscape,
                 DesktopNowPlayingLayoutMode.Desktop,
                 -> {
-                    if (companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.UpNext) {
-                        companionRailVisible = false
+                    if (companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext) {
+                        updatePanelState { it.copy(companionRailVisible = false) }
                     } else {
-                        companionTab = DesktopNowPlayingCompanionTab.UpNext
-                        companionRailVisible = true
+                        updatePanelState {
+                            it.copy(
+                                companionTab = DesktopNowPlayingCompanionTab.UpNext,
+                                companionRailVisible = true,
+                            )
+                        }
                     }
                 }
             }
@@ -368,14 +401,14 @@ fun DesktopNowPlayingView(
             !hasEmbeddedLyrics -> false
             spec.mode == DesktopNowPlayingLayoutMode.WidescreenDesktop -> widescreenLyricsVisible
             spec.mode == DesktopNowPlayingLayoutMode.TabletPortrait ->
-                portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.Lyrics
-            else -> companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.Lyrics
+                portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics
+            else -> companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics
         }
         val upNextActive = when (spec.mode) {
             DesktopNowPlayingLayoutMode.WidescreenDesktop -> widescreenQueueVisible
             DesktopNowPlayingLayoutMode.TabletPortrait ->
-                portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.UpNext
-            else -> companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.UpNext
+                portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext
+            else -> companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext
         }
 
         if (track == null) {
@@ -388,19 +421,18 @@ fun DesktopNowPlayingView(
                     track = null,
                     playingQuality = playingQuality,
                     spec = spec,
+                    castState = castState,
+                    remotePlaybackTarget = remotePlaybackTarget,
                     hasEmbeddedLyrics = false,
                     widescreenLyricsVisible = false,
                     widescreenQueueVisible = false,
                     companionRailVisible = false,
                     onCollapse = onBack,
+                    onCast = onCast,
                     onToggleWidescreenLyrics = {},
                     onToggleWidescreenQueue = {},
                     onToggleCompanionRail = {},
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(spec.topBarHeight)
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
         } else {
@@ -435,7 +467,7 @@ fun DesktopNowPlayingView(
                         upNextActive = upNextActive,
                         artworkAspectFit = artworkAspectFit,
                         companionExpanded = portraitCompanionExpanded,
-                        companionTab = companionTab,
+                        companionTab = activeCompanionTab,
                         spec = spec,
                         queueListState = queueListState,
                         onCollapse = onBack,
@@ -460,7 +492,7 @@ fun DesktopNowPlayingView(
                         onOpenArtist = { trackNavigationActions.onOpenArtistForTrack(track) },
                         onOpenAlbum = { trackNavigationActions.onOpenAlbumForTrack(track) },
                         onCompanionExpandedChange = { portraitCompanionExpanded = it },
-                        onCompanionTabChange = { companionTab = it },
+                        onCompanionTabChange = { tab -> updatePanelState { it.copy(companionTab = tab) } },
                         onPlayQueue = onPlayQueue,
                         onClearQueue = onClearQueue,
                         onKeepPlayingEnabled = onKeepPlayingEnabled,
@@ -506,7 +538,7 @@ fun DesktopNowPlayingView(
                         widescreenQueueVisible = widescreenQueueVisible,
                         companionRailVisible = companionRailVisible,
                         artworkAspectFit = artworkAspectFit,
-                        companionTab = companionTab,
+                        companionTab = activeCompanionTab,
                         spec = spec,
                         queueListState = queueListState,
                         onCollapse = onBack,
@@ -515,9 +547,9 @@ fun DesktopNowPlayingView(
                         onListenBrainzFeedback = onListenBrainzFeedback,
                         onLyricsClick = ::handleLyricsToggle,
                         onUpNextClick = ::handleUpNextToggle,
-                        onToggleWidescreenLyrics = { widescreenLyricsVisible = !widescreenLyricsVisible },
-                        onToggleWidescreenQueue = { widescreenQueueVisible = !widescreenQueueVisible },
-                        onToggleCompanionRail = { companionRailVisible = !companionRailVisible },
+                        onToggleWidescreenLyrics = { updatePanelState { it.copy(lyricsVisible = !it.lyricsVisible) } },
+                        onToggleWidescreenQueue = { updatePanelState { it.copy(queueVisible = !it.queueVisible) } },
+                        onToggleCompanionRail = { updatePanelState { it.copy(companionRailVisible = !it.companionRailVisible) } },
                         onEqualizer = { equalizerOpen = true },
                         onUltimateGuitar = onUltimateGuitar,
                         onVisualizerPreset = onVisualizerPreset,
@@ -533,7 +565,7 @@ fun DesktopNowPlayingView(
                         onOpenSongDetail = onOpenSongDetail,
                         onOpenArtist = { trackNavigationActions.onOpenArtistForTrack(track) },
                         onOpenAlbum = { trackNavigationActions.onOpenAlbumForTrack(track) },
-                        onCompanionTabChange = { companionTab = it },
+                        onCompanionTabChange = { tab -> updatePanelState { it.copy(companionTab = tab) } },
                         onPlayQueue = onPlayQueue,
                         onClearQueue = onClearQueue,
                         onKeepPlayingEnabled = onKeepPlayingEnabled,
@@ -633,36 +665,64 @@ private fun LivingAmbientArtworkBackdrop(
     }
 }
 
+/**
+ * Top clearance for the Now Playing chrome. Only desktop windows merge their title bar
+ * into the app content (macOS draws its traffic lights over the full-bleed overlay), so
+ * only there does the collapse control need to sit below the system buttons -- and even
+ * then tighter than the sidebar's full title-bar clearance. Tablets and phones have no
+ * native window buttons, so the chevron stays top-aligned with the quality indicator.
+ */
+@Composable
+private fun nowPlayingTopChromeInset(): Dp {
+    if (!isDesktopPlatform()) return 0.dp
+    return (windowTopPadding() - 16.dp).coerceAtLeast(0.dp)
+}
+
 @Composable
 private fun FloatingTopChromeBar(
     track: Track?,
     playingQuality: StreamingQuality,
     spec: DesktopNowPlayingLayoutSpec,
+    castState: CastState,
+    remotePlaybackTarget: String?,
     hasEmbeddedLyrics: Boolean,
     widescreenLyricsVisible: Boolean,
     widescreenQueueVisible: Boolean,
     companionRailVisible: Boolean,
     onCollapse: () -> Unit,
+    onCast: () -> Unit,
     onToggleWidescreenLyrics: () -> Unit,
     onToggleWidescreenQueue: () -> Unit,
     onToggleCompanionRail: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
     ) {
+        // The collapse control has to clear the macOS traffic lights in the top-left.
         FloatingArtworkIconButton(
             icon = PhoebeIcon.ChevronDown,
             description = "Collapse player",
             onClick = onCollapse,
+            modifier = Modifier.padding(
+                start = 20.dp,
+                top = nowPlayingTopChromeInset() + 8.dp,
+            ),
         )
         Spacer(Modifier.weight(1f))
         if (track != null) {
+            // Quality badge and panel pills stay pinned to the top-right edge of the stage.
             Row(
+                modifier = Modifier.padding(top = 8.dp, end = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                FloatingCastIconButton(
+                    castState = castState,
+                    remotePlaybackTarget = remotePlaybackTarget,
+                    onCast = onCast,
+                )
                 AudioQualityBadge(
                     track = track,
                     onArtwork = true,
@@ -729,6 +789,49 @@ private fun FloatingArtworkIconButton(
             modifier = Modifier.size(18.dp),
             filled = filled,
         )
+    }
+}
+
+@Composable
+private fun FloatingCastIconButton(
+    castState: CastState,
+    remotePlaybackTarget: String?,
+    onCast: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = castState.isConnected || remotePlaybackTarget != null
+    val loading = castState.isBuffering
+    val bg = if (active || loading) PhoebeUi.accent.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.34f)
+    val border = if (active || loading) PhoebeUi.accentLight.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(BorderStroke(1.dp, border), CircleShape)
+            .phoebeClickable(enabled = !loading, onClick = onCast)
+            .semantics {
+                contentDescription = when {
+                    loading -> "Connecting to Chromecast"
+                    active -> "Casting"
+                    else -> "Cast"
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            PhoebeIconView(
+                icon = PhoebeIcon.Cast,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
@@ -937,7 +1040,7 @@ private fun FullBleedCinemaHeroStage(
         } else {
             if (isPortraitMode) 372.dp else 348.dp
         }
-        val fitTopBase = spec.topBarHeight + 12.dp
+        val fitTopBase = nowPlayingTopChromeInset() + spec.topBarHeight + 12.dp
         val fitAvailableHeight = (maxHeight - fitTopBase - deckClearance).coerceAtLeast(120.dp)
         val fitAvailableWidth = (maxWidth - spec.stagePaddingHorizontal * 2).coerceAtLeast(120.dp)
         val fitSquareSide = minOf(fitAvailableWidth, fitAvailableHeight)
@@ -1159,7 +1262,6 @@ private fun FullBleedCinemaHeroStage(
                 positionMsProvider = positionMsProvider,
                 bufferedPositionMsProvider = bufferedPositionMsProvider,
                 playingQuality = playingQuality,
-                castState = castState,
                 remotePlaybackTarget = remotePlaybackTarget,
                 canLike = canLike,
                 liked = liked,
@@ -1179,7 +1281,6 @@ private fun FullBleedCinemaHeroStage(
                 onEqualizer = onEqualizer,
                 onUltimateGuitar = onUltimateGuitar,
                 onVisualizerPreset = onVisualizerPreset,
-                onCast = onCast,
                 onToggle = onToggle,
                 onPrevious = onPrevious,
                 onNext = onNext,
@@ -1216,7 +1317,6 @@ private fun FloatingCinemaPlaybackDeck(
     positionMsProvider: () -> Long,
     bufferedPositionMsProvider: () -> Long,
     playingQuality: StreamingQuality,
-    castState: CastState,
     remotePlaybackTarget: String?,
     canLike: Boolean,
     liked: Boolean,
@@ -1236,7 +1336,6 @@ private fun FloatingCinemaPlaybackDeck(
     onEqualizer: () -> Unit,
     onUltimateGuitar: (Track) -> Unit,
     onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit,
-    onCast: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -1339,14 +1438,7 @@ private fun FloatingCinemaPlaybackDeck(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        // Row 4: Sleek Volume Slider
-        NowPlayingVolumeRow(
-            volume = volume,
-            onVolume = onVolume,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        // Row 5: Quiet Floating Bottom Utility Dock (Lyrics, EQ, Tabs, Visualizer, Cast, Up Next)
+        // Row 4: Quiet Floating Bottom Utility Dock (Lyrics, EQ, Tabs, Visualizer, Up Next, Volume)
         FloatingUtilityDock(
             showLyricsControl = showLyricsControl,
             lyricsActive = lyricsActive,
@@ -1354,14 +1446,13 @@ private fun FloatingCinemaPlaybackDeck(
             equalizerActive = equalizerActive,
             visualizerPreset = visualizerPreset,
             ultimateGuitarTrack = ultimateGuitarTrack,
-            castState = castState,
-            remotePlaybackTarget = remotePlaybackTarget,
+            volume = volume,
             onLyrics = onLyricsClick,
             onEqualizer = onEqualizer,
             onUltimateGuitar = onUltimateGuitar,
             onVisualizerPreset = onVisualizerPreset,
-            onCast = onCast,
             onUpNext = onUpNextClick,
+            onVolume = onVolume,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -1407,83 +1498,110 @@ private fun FloatingUtilityDock(
     equalizerActive: Boolean,
     visualizerPreset: NowPlayingVisualizerPreset,
     ultimateGuitarTrack: Track?,
-    castState: CastState,
-    remotePlaybackTarget: String?,
+    volume: Float,
     onLyrics: () -> Unit,
     onEqualizer: () -> Unit,
     onUltimateGuitar: (Track) -> Unit,
     onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit,
-    onCast: () -> Unit,
     onUpNext: () -> Unit,
+    onVolume: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val motionEnabled = LocalContinuousMotionEnabled.current
+    var volumeSliderOpen by remember { mutableStateOf(false) }
     val pillShape = RoundedCornerShape(PhoebeUi.shapes.buttonRadius)
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showLyricsControl) {
-            NowPlayingDockPill(
-                icon = PhoebeIcon.Lyrics,
-                label = "Lyrics",
-                description = "Lyrics",
-                active = lyricsActive,
-                onClick = onLyrics,
-            )
-        }
-        NowPlayingDockPill(
-            icon = PhoebeIcon.Equalizer,
-            label = "EQ",
-            description = "Equalizer",
-            active = equalizerActive,
-            onClick = onEqualizer,
-        )
-        if (ultimateGuitarTrack != null) {
-            NowPlayingDockPill(
-                icon = PhoebeIcon.Guitar,
-                label = "Tabs",
-                description = "Open Ultimate Guitar",
-                onClick = { onUltimateGuitar(ultimateGuitarTrack) },
-            )
-        }
-        val visualizerActive = visualizerPreset.isVisualizer
-        Box(
-            modifier = Modifier
-                .height(36.dp)
-                .clip(pillShape)
-                .background(
-                    if (visualizerActive) PhoebeUi.accent.copy(alpha = 0.20f) else PhoebeUi.subtleFill,
-                )
-                .border(
-                    BorderStroke(
-                        1.dp,
-                        if (visualizerActive) PhoebeUi.accent.copy(alpha = 0.45f) else PhoebeUi.border,
-                    ),
-                    pillShape,
-                ),
-            contentAlignment = Alignment.Center,
+        AnimatedVisibility(
+            visible = volumeSliderOpen,
+            enter = if (motionEnabled) {
+                fadeIn(tween(140)) + expandVertically(tween(200, easing = FastOutSlowInEasing))
+            } else {
+                fadeIn(tween(0))
+            },
+            exit = if (motionEnabled) {
+                fadeOut(tween(100)) + shrinkVertically(tween(160, easing = FastOutSlowInEasing))
+            } else {
+                fadeOut(tween(0))
+            },
         ) {
-            VisualizerPresetButton(
-                selected = visualizerPreset,
-                onSelected = onVisualizerPreset,
-                label = "Visualizer",
+            NowPlayingVolumePanel(
+                volume = volume,
+                onVolume = onVolume,
             )
         }
-        CastIcon(
-            active = castState.isConnected || remotePlaybackTarget != null,
-            loading = castState.isBuffering,
-            enabled = true,
-            onClick = onCast,
-            buttonSize = 38.dp,
-        )
-        NowPlayingDockPill(
-            icon = PhoebeIcon.Queue,
-            label = "Up Next",
-            description = if (upNextActive) "Hide Up Next" else "Show Up Next",
-            active = upNextActive,
-            onClick = onUpNext,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showLyricsControl) {
+                NowPlayingDockPill(
+                    icon = PhoebeIcon.Lyrics,
+                    label = "Lyrics",
+                    description = "Lyrics",
+                    active = lyricsActive,
+                    onClick = onLyrics,
+                )
+            }
+            NowPlayingDockPill(
+                icon = PhoebeIcon.Equalizer,
+                label = "EQ",
+                description = "Equalizer",
+                active = equalizerActive,
+                onClick = onEqualizer,
+            )
+            if (ultimateGuitarTrack != null) {
+                NowPlayingDockPill(
+                    icon = PhoebeIcon.Guitar,
+                    label = "Tabs",
+                    description = "Open Ultimate Guitar",
+                    onClick = { onUltimateGuitar(ultimateGuitarTrack) },
+                )
+            }
+            val visualizerActive = visualizerPreset.isVisualizer
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(pillShape)
+                    .background(
+                        if (visualizerActive) PhoebeUi.accent.copy(alpha = 0.20f) else PhoebeUi.subtleFill,
+                    )
+                    .border(
+                        BorderStroke(
+                            1.dp,
+                            if (visualizerActive) PhoebeUi.accent.copy(alpha = 0.45f) else PhoebeUi.border,
+                        ),
+                        pillShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                VisualizerPresetButton(
+                    selected = visualizerPreset,
+                    onSelected = onVisualizerPreset,
+                    label = "Visualizer",
+                )
+            }
+            NowPlayingDockPill(
+                icon = PhoebeIcon.Queue,
+                label = "Up Next",
+                description = if (upNextActive) "Hide Up Next" else "Show Up Next",
+                active = upNextActive,
+                onClick = onUpNext,
+            )
+            NowPlayingDockPill(
+                icon = PhoebeIcon.Volume,
+                label = "Volume",
+                description = if (volumeSliderOpen) "Hide volume slider" else "Show volume slider",
+                active = volumeSliderOpen,
+                onClick = { volumeSliderOpen = !volumeSliderOpen },
+            )
+        }
     }
 }
 
@@ -1663,18 +1781,17 @@ private fun LandscapeCinemaExperience(
                     track = track,
                     playingQuality = playingQuality,
                     spec = spec,
+                    castState = castState,
+                    remotePlaybackTarget = remotePlaybackTarget,
                     hasEmbeddedLyrics = hasEmbeddedLyrics,
                     widescreenLyricsVisible = widescreenLyricsVisible,
                     widescreenQueueVisible = widescreenQueueVisible,
                     companionRailVisible = companionRailVisible,
                     onCollapse = onCollapse,
+                    onCast = onCast,
                     onToggleWidescreenLyrics = onToggleWidescreenLyrics,
                     onToggleWidescreenQueue = onToggleWidescreenQueue,
                     onToggleCompanionRail = onToggleCompanionRail,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(spec.topBarHeight)
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             },
             modifier = Modifier
@@ -1917,18 +2034,17 @@ private fun TabletPortraitCinemaExperience(
                         track = track,
                         playingQuality = playingQuality,
                         spec = spec,
+                        castState = castState,
+                        remotePlaybackTarget = remotePlaybackTarget,
                         hasEmbeddedLyrics = hasEmbeddedLyrics,
                         widescreenLyricsVisible = false,
                         widescreenQueueVisible = false,
                         companionRailVisible = false,
                         onCollapse = onCollapse,
+                        onCast = onCast,
                         onToggleWidescreenLyrics = {},
                         onToggleWidescreenQueue = {},
                         onToggleCompanionRail = {},
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(spec.topBarHeight)
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
                     )
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -1943,18 +2059,17 @@ private fun TabletPortraitCinemaExperience(
                     track = track,
                     playingQuality = playingQuality,
                     spec = spec,
+                    castState = castState,
+                    remotePlaybackTarget = remotePlaybackTarget,
                     hasEmbeddedLyrics = hasEmbeddedLyrics,
                     widescreenLyricsVisible = false,
                     widescreenQueueVisible = false,
                     companionRailVisible = false,
                     onCollapse = onCollapse,
+                    onCast = onCast,
                     onToggleWidescreenLyrics = {},
                     onToggleWidescreenQueue = {},
                     onToggleCompanionRail = {},
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(spec.topBarHeight)
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
                 )
 
                 Column(
@@ -2261,30 +2376,27 @@ private fun NowPlayingTransportRow(
 }
 
 @Composable
-private fun NowPlayingVolumeRow(
+private fun NowPlayingVolumePanel(
     volume: Float,
     onVolume: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(PhoebeUi.shapes.buttonRadius)
     Row(
-        modifier = modifier.height(34.dp),
+        modifier = modifier
+            .widthIn(max = 300.dp)
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(shape)
+            .background(PhoebeUi.subtleFill)
+            .border(BorderStroke(1.dp, PhoebeUi.border), shape)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PhoebeIconView(
-            icon = PhoebeIcon.Volume,
-            tint = PhoebeUi.mutedText,
-            modifier = Modifier.size(16.dp),
-        )
         VolumeSlider(
             volume = volume,
             onVolume = onVolume,
             modifier = Modifier.weight(1f),
-        )
-        PhoebeIconView(
-            icon = PhoebeIcon.Volume,
-            tint = PhoebeUi.secondaryText,
-            modifier = Modifier.size(20.dp),
         )
     }
 }

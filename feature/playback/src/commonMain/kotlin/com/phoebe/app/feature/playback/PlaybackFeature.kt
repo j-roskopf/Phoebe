@@ -135,6 +135,7 @@ data class DesktopNowPlayingRouteState(
     val blurredArtworkAppearance: Boolean = true,
     val tintedBackgroundGradient: Boolean = false,
     val effectiveStreamingQuality: StreamingQuality = StreamingQuality.Original,
+    val panelState: DesktopNowPlayingPanelState = DesktopNowPlayingPanelState(),
 )
 
 class DesktopNowPlayingRouteActions(
@@ -163,6 +164,7 @@ class DesktopNowPlayingRouteActions(
     val onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit = {},
     val onListenBrainzFeedback: (ListenBrainzFeedbackScore) -> Unit = {},
     val onBack: () -> Unit,
+    val onPanelStateChange: (DesktopNowPlayingPanelState) -> Unit = {},
 )
 
 @Composable
@@ -199,6 +201,8 @@ fun DesktopNowPlayingRoute(
         blurredArtworkAppearance = state.blurredArtworkAppearance,
         tintedBackgroundGradient = state.tintedBackgroundGradient,
         effectiveStreamingQuality = state.effectiveStreamingQuality,
+        panelState = state.panelState,
+        onPanelStateChange = actions.onPanelStateChange,
         onToggle = actions.onToggle,
         onPrevious = actions.onPrevious,
         onNext = actions.onNext,

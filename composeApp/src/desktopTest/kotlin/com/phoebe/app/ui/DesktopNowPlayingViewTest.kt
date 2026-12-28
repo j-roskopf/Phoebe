@@ -612,4 +612,60 @@ class DesktopNowPlayingViewTest {
         assertEquals(1, currentIndex)
         onNodeWithText(tracks[1].title).assertIsDisplayed()
     }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun volumeSliderStartsCollapsedInDockAndExpandsAboveIt() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val tracks = sampleTracks()
+
+        setContent {
+            CompositionLocalProvider(LocalContinuousMotionEnabled provides false) {
+                PhoebeTheme {
+                    DesktopNowPlayingView(
+                        track = tracks.first(),
+                        upNext = tracks.drop(1),
+                        isPlaying = true,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        volume = 0.7f,
+                        positionMs = 15_000L,
+                        bufferedPositionMs = 120_000L,
+                        currentIndex = 0,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onVolume = {},
+                        onSeek = {},
+                        onPlayQueue = {},
+                        onMoveUpNext = { _, _ -> },
+                        onRemoveUpNext = {},
+                        onBack = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // Collapsed by default: dock pill only, no slider.
+        val pillBounds = onNodeWithContentDescription("Show volume slider")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        onNodeWithContentDescription("Volume").assertDoesNotExist()
+
+        onNodeWithContentDescription("Show volume slider").performClick()
+        waitForIdle()
+        val sliderBounds = onNodeWithContentDescription("Volume")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        assertTrue(
+            sliderBounds.bottom <= pillBounds.top,
+            "Expected the slider ($sliderBounds) to open above the dock pill ($pillBounds)",
+        )
+
+        onNodeWithContentDescription("Hide volume slider").performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Volume").assertDoesNotExist()
+    }
 }

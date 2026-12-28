@@ -218,6 +218,7 @@ import com.phoebe.app.feature.home.personalMixIdentityKey
 import com.phoebe.app.feature.home.rememberHomeFeatureState
 import com.phoebe.app.feature.lyrics.LyricsRoute
 import com.phoebe.app.feature.lyrics.LyricsRouteState
+import com.phoebe.app.feature.playback.DesktopNowPlayingPanelState
 import com.phoebe.app.feature.playback.LocalVisualizerAudioAnalysis
 import com.phoebe.app.feature.playback.MobilePlaybackRoute
 import com.phoebe.app.feature.playback.MobilePlaybackRouteActions
@@ -348,6 +349,8 @@ fun PhoebeRoot(
     onAppearanceTintChange: (String) -> Unit,
     homeScreenLayoutMode: HomeScreenLayoutMode = HomeScreenLayoutMode.Default,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit = {},
+    desktopNowPlayingPanelState: DesktopNowPlayingPanelState = DesktopNowPlayingPanelState(),
+    onDesktopNowPlayingPanelStateChange: (DesktopNowPlayingPanelState) -> Unit = {},
     navigationPath: String? = null,
     navigationRevisionProvider: (() -> Int)? = null,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)? = null,
@@ -362,6 +365,8 @@ fun PhoebeRoot(
         onAppearanceTintChange = onAppearanceTintChange,
         homeScreenLayoutMode = homeScreenLayoutMode,
         onHomeScreenLayoutModeChange = onHomeScreenLayoutModeChange,
+        desktopNowPlayingPanelState = desktopNowPlayingPanelState,
+        onDesktopNowPlayingPanelStateChange = onDesktopNowPlayingPanelStateChange,
         navigationPath = navigationPath,
         navigationRevisionProvider = navigationRevisionProvider,
         onNavigationPathChange = onNavigationPathChange,
@@ -380,6 +385,8 @@ private fun PhoebeRootStateHolder(
     onAppearanceTintChange: (String) -> Unit,
     homeScreenLayoutMode: HomeScreenLayoutMode,
     onHomeScreenLayoutModeChange: (HomeScreenLayoutMode) -> Unit,
+    desktopNowPlayingPanelState: DesktopNowPlayingPanelState,
+    onDesktopNowPlayingPanelStateChange: (DesktopNowPlayingPanelState) -> Unit,
     navigationPath: String?,
     navigationRevisionProvider: (() -> Int)?,
     onNavigationPathChange: ((path: String, replace: Boolean) -> Unit)?,
@@ -2455,6 +2462,7 @@ private fun PhoebeRootStateHolder(
                         effectiveStreamingQuality = appSettings.streamingPolicy.effectiveQuality(
                             currentNetworkMeteringStatus().let { it.isMetered || it.isCellular },
                         ),
+                        panelState = desktopNowPlayingPanelState,
                     ),
                     playbackActions = PlaybackActions(
                         onToggle = state::togglePlayPause,
@@ -2494,6 +2502,7 @@ private fun PhoebeRootStateHolder(
                         onMoveUpNext = state::moveUpNext,
                         onRemoveUpNext = state::removeUpNext,
                         onRetryLyrics = retryLyrics,
+                        onPanelStateChange = onDesktopNowPlayingPanelStateChange,
                     ),
                     browseState = BrowseUiState(
                         homeUiState = homeUiState,
