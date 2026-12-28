@@ -1,9 +1,14 @@
 package com.phoebe.app.feature.playback
 
 import com.phoebe.app.ui.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +99,7 @@ fun DesktopTransport(
     onListenBrainzFeedback: (ListenBrainzFeedbackScore) -> Unit = {},
     onToggleUpNext: () -> Unit,
     onCast: () -> Unit,
+    onOpenNowPlaying: () -> Unit = {},
 ) {
     val hasTrack = track != null
     val timelineBufferedPositionMs = rememberTimelineBufferedPositionMs(
@@ -179,6 +186,7 @@ fun DesktopTransport(
                         showAudioQuality = false,
                         likeButtonSize = 32.dp,
                         onToggleLiked = { track?.let(likeActions.onToggleLiked) },
+                        onOpenNowPlaying = onOpenNowPlaying,
                         onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
                         onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
                         onListenBrainzFeedback = onListenBrainzFeedback,
@@ -268,6 +276,7 @@ fun DesktopTransport(
                     showAudioQuality = layoutPlan.showAudioQuality,
                     likeButtonSize = 34.dp,
                     onToggleLiked = { track?.let(likeActions.onToggleLiked) },
+                    onOpenNowPlaying = onOpenNowPlaying,
                     onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
                     onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
                     onListenBrainzFeedback = onListenBrainzFeedback,
@@ -571,34 +580,78 @@ private fun DesktopTransportNowPlayingBlock(
     showAudioQuality: Boolean,
     likeButtonSize: Dp,
     onToggleLiked: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
     onListenBrainzFeedback: (ListenBrainzFeedbackScore) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val artworkHoverInteraction = remember { MutableInteractionSource() }
+    val artworkHovered by artworkHoverInteraction.collectIsHoveredAsState()
+    val motionEnabled = LocalContinuousMotionEnabled.current
+    val artworkScaleState = animateFloatAsState(
+        targetValue = if (artworkHovered && motionEnabled) 1.04f else 1f,
+        animationSpec = tween(durationMillis = 160),
+        label = "transport-artwork-hover-scale",
+    )
+    val artworkOverlayAlphaState = animateFloatAsState(
+        targetValue = if (artworkHovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140),
+        label = "transport-artwork-hover-overlay",
+    )
+    val artworkShape = RoundedCornerShape(PhoebeUi.shapes.controlRadius)
+
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (track != null) {
-            BottomTransportArtworkShadow(
+        BottomTransportArtworkShadow(
+            modifier = Modifier
+                .size(artworkSize)
+                .hoverable(artworkHoverInteraction)
+                .phoebeClickable(onClick = onOpenNowPlaying)
+                .semantics { contentDescription = "Open Now Playing" },
+        ) {
+            Box(
                 modifier = Modifier
-                    .size(artworkSize)
-                    .phoebeClickable(onClick = onOpenAlbum),
+                    .fillMaxSize()
+                    .clip(artworkShape),
             ) {
-                TrackArtworkImage(
-                    track,
-                    Modifier.fillMaxSize(),
-                    elevated = false,
-                )
-            }
-        } else {
-            BottomTransportArtworkShadow(Modifier.size(artworkSize)) {
-                EmptyNowPlayingArtworkSlot(
-                    Modifier.fillMaxSize(),
-                    glyphSp = if (artworkSize < 50.dp) 18.sp else 20.sp,
-                    shadowElevation = 0.dp,
-                )
+                if (track != null) {
+                    TrackArtworkImage(
+                        track,
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val s = artworkScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            },
+                        elevated = false,
+                    )
+                } else {
+                    EmptyNowPlayingArtworkSlot(
+                        Modifier.fillMaxSize(),
+                        glyphSp = if (artworkSize < 50.dp) 18.sp else 20.sp,
+                        shadowElevation = 0.dp,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(20.dp)
+                        .graphicsLayer { alpha = artworkOverlayAlphaState.value }
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PhoebeIconView(
+                        PhoebeIcon.ChevronUp,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(artworkGap))

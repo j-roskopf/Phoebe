@@ -12,6 +12,7 @@ data class LyricsRouteState(
     val currentTrackId: String?,
     val positionMs: Long,
     val loadState: LyricsLoadState,
+    val embedded: Boolean = false,
 )
 
 @Composable
@@ -29,5 +30,6 @@ fun LyricsRoute(
         modifier = modifier,
         onBack = onBack,
         onRetry = onRetry,
+        embedded = state.embedded,
     )
 }

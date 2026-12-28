@@ -764,6 +764,7 @@ private fun PhoebeRootStateHolder(
     var lyricsRefreshTrackId by remember { mutableStateOf<String?>(null) }
     val lyricsTrack = when (val currentScreen = screen) {
         is AppScreen.Lyrics -> currentScreen.track ?: currentTrack
+        AppScreen.Player -> currentTrack
         AppScreen.Home -> if (browseSection == BrowseSection.Lyrics) currentTrack else null
         else -> null
     }
@@ -2434,6 +2435,7 @@ private fun PhoebeRootStateHolder(
                         playerTransport = playerTransport,
                         player = player,
                         track = currentTrack,
+                        previousTrack = playerQueue.queue.getOrNull(currentIndex - 1),
                         radioNowPlaying = radioNowPlaying,
                         upNext = upNext,
                         upNextDivider = playerQueue.upNextDivider,
@@ -2448,15 +2450,21 @@ private fun PhoebeRootStateHolder(
                         equalizerRemoteUnavailable = equalizerRemoteUnavailable,
                         visualizerPreset = appSettings.nowPlayingVisualizerPreset,
                         showUltimateGuitarButton = appSettings.showUltimateGuitarButton,
+                        effectiveStreamingQuality = appSettings.streamingPolicy.effectiveQuality(
+                            currentNetworkMeteringStatus().let { it.isMetered || it.isCellular },
+                        ),
                     ),
                     playbackActions = PlaybackActions(
                         onToggle = state::togglePlayPause,
                         onPrevious = state::previous,
                         onNext = state::next,
+                        onSkipQueueBy = state::skipQueueBy,
                         onShuffle = state::toggleShuffle,
                         onRepeat = state::cycleRepeat,
                         onVolume = state::setVolume,
                         onSeek = state::seekTo,
+                        onOpenNowPlaying = { openMobilePlayer() },
+                        onCloseNowPlaying = collapseMobilePlayer,
                         onCast = state::showCastPicker,
                         onEqualizerEnabled = state::setEqualizerEnabled,
                         onEqualizerBandCount = state::setEqualizerBandCount,
@@ -2465,14 +2473,8 @@ private fun PhoebeRootStateHolder(
                         onPersistEqualizerSettings = state::setPersistEqualizerSettings,
                         onVisualizerPreset = { preset ->
                             state.setNowPlayingVisualizerPreset(preset)
-                            if (preset.isVisualizer) {
-                                if (navigator.currentRoute != PhoebeRoute.Player) {
-                                    navigator.openPlayer()
-                                }
-                            } else {
-                                if (navigator.currentRoute == PhoebeRoute.Player) {
-                                    navigator.pop()
-                                }
+                            if (preset.isVisualizer && navigator.currentRoute != PhoebeRoute.Player) {
+                                navigator.openPlayer()
                             }
                         },
                         onListenBrainzFeedback = state::submitListenBrainzFeedback,

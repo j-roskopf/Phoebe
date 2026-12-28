@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +39,7 @@ fun AutoScrollingText(
     fontSize: TextUnit,
     modifier: Modifier = Modifier,
     fontWeight: FontWeight? = null,
+    fontFamily: FontFamily? = null,
     lineHeight: TextUnit = TextUnit.Unspecified,
     textAlign: TextAlign? = null,
     marqueeEnabled: Boolean = true,
@@ -64,6 +66,7 @@ fun AutoScrollingText(
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = fontWeight,
+        fontFamily = fontFamily,
         maxLines = 1,
         overflow = TextOverflow.Clip,
         softWrap = false,

@@ -1,7 +1,14 @@
 package com.phoebe.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,8 +99,9 @@ import com.phoebe.app.feature.library.LibraryRouteActions
 import com.phoebe.app.feature.library.LibraryRouteState
 import com.phoebe.app.feature.lyrics.LyricsRoute
 import com.phoebe.app.feature.lyrics.LyricsRouteState
-import com.phoebe.app.feature.playback.DesktopVisualizerRoute
-import com.phoebe.app.feature.playback.DesktopVisualizerRouteState
+import com.phoebe.app.feature.playback.DesktopNowPlayingRoute
+import com.phoebe.app.feature.playback.DesktopNowPlayingRouteActions
+import com.phoebe.app.feature.playback.DesktopNowPlayingRouteState
 import com.phoebe.app.feature.playback.DesktopTransport
 import com.phoebe.app.feature.playback.QueueRoute
 import com.phoebe.app.feature.playback.QueueRouteActions
@@ -163,6 +171,11 @@ internal fun DesktopPlayer(
     val hasLivePlayerChrome = playerFlow != null
     val baseTrack = if (hasLivePlayerChrome) playerChrome.currentTrack else playbackState.track
     val track = baseTrack.withRadioNowPlaying(playbackState.radioNowPlaying)
+    val previousTrack = if (hasLivePlayerChrome) {
+        playerChrome.queue.getOrNull(playerChrome.currentIndex - 1)
+    } else {
+        playbackState.previousTrack ?: playbackState.player.queue.getOrNull(playbackState.currentIndex - 1)
+    }
     val upNext = if (hasLivePlayerChrome) playerChrome.upNext else playbackState.upNext
     val upNextDivider = playbackState.upNextDivider
     val currentIndex = if (hasLivePlayerChrome) playerChrome.currentIndex else playbackState.currentIndex
@@ -363,7 +376,16 @@ internal fun DesktopPlayer(
     val repeat = if (hasLivePlayerChrome) playerChrome.repeat else playerTransport.repeat
     val volume = if (hasLivePlayerChrome) playerChrome.volume else playerTransport.volume
     val displayRoutes = routes.ifEmpty { previewRoutesFor(screen, section) }.renderablePhoebeRoutes()
+    val nowPlayingOpen = displayRoutes.lastOrNull() == PhoebeRoute.Player
+    val shellDisplayRoutes = remember(displayRoutes, nowPlayingOpen) {
+        if (nowPlayingOpen && displayRoutes.size > 1) {
+            displayRoutes.dropLast(1)
+        } else {
+            displayRoutes
+        }
+    }
     var desktopUpNextExpanded by remember { mutableStateOf(true) }
+    val motionEnabled = LocalContinuousMotionEnabled.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -406,15 +428,15 @@ internal fun DesktopPlayer(
                                     .clipToBounds(),
                             ) {
                                 val sharedTransitionScope = this
-                                var previousDisplayRoutes by remember { mutableStateOf(displayRoutes) }
+                                var previousDisplayRoutes by remember { mutableStateOf(shellDisplayRoutes) }
                                 var retainedSharedTransition by remember { mutableStateOf<Pair<PhoebeRoute, PhoebeRoute>?>(null) }
-                                val routeTransition = remember(displayRoutes, previousDisplayRoutes) {
-                                    val from = if (displayRoutes.size == previousDisplayRoutes.size) {
-                                        displayRoutes.dropLast(1).lastOrNull()
+                                val routeTransition = remember(shellDisplayRoutes, previousDisplayRoutes) {
+                                    val from = if (shellDisplayRoutes.size == previousDisplayRoutes.size) {
+                                        shellDisplayRoutes.dropLast(1).lastOrNull()
                                     } else {
                                         previousDisplayRoutes.lastOrNull()
                                     }
-                                    val to = displayRoutes.lastOrNull()
+                                    val to = shellDisplayRoutes.lastOrNull()
                                     if (from != null && to != null) from to to else null
                                 }
                                 LaunchedEffect(routeTransition) {
@@ -431,7 +453,7 @@ internal fun DesktopPlayer(
                                     }
                                 }
                                 SideEffect {
-                                    previousDisplayRoutes = displayRoutes
+                                    previousDisplayRoutes = shellDisplayRoutes
                                 }
                                 val activeSharedTransition = routeTransition ?: retainedSharedTransition
                                 val sharedElementsEnabled = LocalSharedElementTransitionsEnabled.current &&
@@ -455,7 +477,7 @@ internal fun DesktopPlayer(
                                     LocalSharedElementTransitionsEnabled provides sharedElementsEnabled,
                                 ) {
                                     PhoebeNavDisplay(
-                                        backStack = displayRoutes,
+                                        backStack = shellDisplayRoutes,
                                         modifier = Modifier.fillMaxSize(),
                                         animateTransitions = opaqueSceneBackgrounds || sharedElementsEnabled,
                                         opaqueSceneBackgrounds = opaqueSceneBackgrounds,
@@ -469,9 +491,7 @@ internal fun DesktopPlayer(
                                             showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                                         )
                                         val missingRoute = targetResolution as? PhoebeRouteResolution.Missing
-                                        val targetScreenRaw = (targetResolution as? PhoebeRouteResolution.Resolved)?.screen ?: AppScreen.Home
-                                        // When Artwork is selected, Player screen should not occupy the panel — show existing content instead
-                                        val targetScreen = if (targetScreenRaw == AppScreen.Player && !visualizerPreset.isVisualizer) AppScreen.Home else targetScreenRaw
+                                        val targetScreen = (targetResolution as? PhoebeRouteResolution.Resolved)?.screen ?: AppScreen.Home
                                         if (missingRoute != null) {
                                             MissingRouteFallback(
                                                 title = missingRoute.title,
@@ -812,18 +832,7 @@ internal fun DesktopPlayer(
                                     ),
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                                AppScreen.Player -> DesktopPlayerProgressScope(playerFlow, playbackState.player) { positionMs ->
-                                    DesktopVisualizerRoute(
-                                        state = DesktopVisualizerRouteState(
-                                            track = track,
-                                            preset = visualizerPreset,
-                                            isPlaying = isPlaying,
-                                            positionMs = positionMs,
-                                        ),
-                                        onPreset = onVisualizerPreset,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
+                                AppScreen.Player -> Box(Modifier.fillMaxSize())
                                 else -> when {
                                     section == BrowseSection.Home && selectedPlaylistId == null -> {
                                         val homeListState = RetainedLazyListStates.remember("desktop-home")
@@ -1148,12 +1157,184 @@ internal fun DesktopPlayer(
                                 onListenBrainzFeedback = onListenBrainzFeedback,
                                 onToggleUpNext = { desktopUpNextExpanded = !desktopUpNextExpanded },
                                 onCast = onCast,
+                                onOpenNowPlaying = playbackActions.onOpenNowPlaying,
                             )
                         }
                     }
                 }
+                AnimatedVisibility(
+                    visible = nowPlayingOpen,
+                    enter = if (motionEnabled) {
+                        fadeIn(tween(220)) + slideInVertically(
+                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            initialOffsetY = { (it * 0.04f).toInt() },
+                        )
+                    } else {
+                        fadeIn(tween(0))
+                    },
+                    exit = if (motionEnabled) {
+                        fadeOut(tween(180)) + slideOutVertically(
+                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            targetOffsetY = { (it * 0.03f).toInt() },
+                        )
+                    } else {
+                        fadeOut(tween(0))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    DesktopNowPlayingOverlayHost(
+                        playerFlow = playerFlow,
+                        fallbackPlayer = playbackState.player,
+                        track = track,
+                        previousTrack = previousTrack,
+                        upNext = upNext,
+                        upNextDivider = upNextDivider,
+                        keepPlayingEnabled = appSettings.keepPlayingEnabled,
+                        currentIndex = currentIndex,
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        shuffle = shuffle,
+                        repeat = repeat,
+                        volume = volume,
+                        castState = castState,
+                        remotePlaybackTarget = remotePlaybackTarget,
+                        listenBrainzFeedbackTarget = listenBrainzFeedbackTarget,
+                        equalizerProfile = equalizerProfile,
+                        persistEqualizerSettings = persistEqualizerSettings,
+                        equalizerRemoteUnavailable = equalizerRemoteUnavailable,
+                        visualizerPreset = visualizerPreset,
+                        showUltimateGuitarButton = playbackState.showUltimateGuitarButton,
+                        blurredArtworkAppearance = appSettings.blurredArtworkAppearance,
+                        tintedBackgroundGradient = appSettings.tintedBackgroundGradient,
+                        effectiveStreamingQuality = playbackState.effectiveStreamingQuality,
+                        lyricsTrack = lyricsTrack,
+                        lyricsState = lyricsState,
+                        playbackActions = playbackActions,
+                        onKeepPlayingEnabled = onKeepPlayingEnabled,
+                        onOpenSongDetail = onSong,
+                        onBack = playbackActions.onCloseNowPlaying ?: onPopDetail,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
+}
+
+@Composable
+private fun DesktopNowPlayingOverlayHost(
+    playerFlow: StateFlow<PlayerState>?,
+    fallbackPlayer: PlayerState,
+    track: Track?,
+    previousTrack: Track?,
+    upNext: List<Track>,
+    upNextDivider: com.phoebe.app.domain.UpNextDividerMarker?,
+    keepPlayingEnabled: Boolean,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    shuffle: Boolean,
+    repeat: com.phoebe.app.domain.RepeatMode,
+    volume: Float,
+    castState: com.phoebe.app.player.CastState,
+    remotePlaybackTarget: String?,
+    listenBrainzFeedbackTarget: com.phoebe.app.data.ListenBrainzFeedbackTarget,
+    equalizerProfile: com.phoebe.app.domain.EqualizerProfile,
+    persistEqualizerSettings: Boolean,
+    equalizerRemoteUnavailable: Boolean,
+    visualizerPreset: com.phoebe.app.domain.NowPlayingVisualizerPreset,
+    showUltimateGuitarButton: Boolean,
+    blurredArtworkAppearance: Boolean,
+    tintedBackgroundGradient: Boolean,
+    effectiveStreamingQuality: com.phoebe.app.domain.StreamingQuality,
+    lyricsTrack: Track?,
+    lyricsState: com.phoebe.app.domain.LyricsLoadState,
+    playbackActions: PlaybackActions,
+    onKeepPlayingEnabled: (Boolean) -> Unit,
+    onOpenSongDetail: (Track) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playerState = playerFlow?.collectAsState()
+    val positionMsProvider = remember(playerState, fallbackPlayer) {
+        { playerState?.value?.positionMs ?: fallbackPlayer.positionMs }
+    }
+    val bufferedPositionMsProvider = remember(playerState, fallbackPlayer) {
+        { playerState?.value?.bufferedPositionMs ?: fallbackPlayer.bufferedPositionMs }
+    }
+    DesktopNowPlayingRoute(
+        state = DesktopNowPlayingRouteState(
+            track = track,
+            upNext = upNext,
+            upNextDivider = upNextDivider,
+            keepPlayingEnabled = keepPlayingEnabled,
+            previousTrack = previousTrack,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            shuffle = shuffle,
+            repeat = repeat,
+            volume = volume,
+            positionMs = fallbackPlayer.positionMs,
+            bufferedPositionMs = fallbackPlayer.bufferedPositionMs,
+            positionMsProvider = positionMsProvider,
+            bufferedPositionMsProvider = bufferedPositionMsProvider,
+            currentIndex = currentIndex,
+            castState = castState,
+            remotePlaybackTarget = remotePlaybackTarget,
+            listenBrainzFeedbackTarget = listenBrainzFeedbackTarget,
+            equalizerProfile = equalizerProfile,
+            persistEqualizerSettings = persistEqualizerSettings,
+            equalizerRemoteUnavailable = equalizerRemoteUnavailable,
+            visualizerPreset = visualizerPreset,
+            showUltimateGuitarButton = showUltimateGuitarButton,
+            blurredArtworkAppearance = blurredArtworkAppearance,
+            tintedBackgroundGradient = tintedBackgroundGradient,
+            effectiveStreamingQuality = effectiveStreamingQuality,
+        ),
+        actions = DesktopNowPlayingRouteActions(
+            onToggle = playbackActions.onToggle,
+            onPrevious = playbackActions.onPrevious,
+            onNext = playbackActions.onNext,
+            onSkipQueueBy = playbackActions.onSkipQueueBy,
+            onShuffle = playbackActions.onShuffle,
+            onRepeat = playbackActions.onRepeat,
+            onVolume = playbackActions.onVolume,
+            onKeepPlayingEnabled = onKeepPlayingEnabled,
+            onSeek = playbackActions.onSeek,
+            onPlayQueue = playbackActions.onPlayQueue,
+            onClearQueue = playbackActions.onClearQueue,
+            onMoveUpNext = playbackActions.onMoveUpNext,
+            onRemoveUpNext = playbackActions.onRemoveUpNext,
+            onOpenSongDetail = onOpenSongDetail,
+            onCast = playbackActions.onCast,
+            onLyrics = playbackActions.onLyrics,
+            onUltimateGuitar = playbackActions.onUltimateGuitar,
+            onEqualizerEnabled = playbackActions.onEqualizerEnabled,
+            onEqualizerBandCount = playbackActions.onEqualizerBandCount,
+            onEqualizerGain = playbackActions.onEqualizerGain,
+            onEqualizerReset = playbackActions.onEqualizerReset,
+            onPersistEqualizerSettings = playbackActions.onPersistEqualizerSettings,
+            onVisualizerPreset = playbackActions.onVisualizerPreset,
+            onListenBrainzFeedback = playbackActions.onListenBrainzFeedback,
+            onBack = onBack,
+        ),
+        lyricsContent = { lyricsModifier ->
+            DesktopPlayerProgressScope(playerFlow, fallbackPlayer) { positionMs ->
+                LyricsRoute(
+                    state = LyricsRouteState(
+                        track = lyricsTrack ?: track,
+                        currentTrackId = track?.id,
+                        positionMs = positionMs,
+                        loadState = lyricsState,
+                        embedded = true,
+                    ),
+                    onBack = null,
+                    onRetry = playbackActions.onRetryLyrics,
+                    modifier = lyricsModifier,
+                )
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 private fun Track?.withRadioNowPlaying(metadata: RadioNowPlayingMetadata?): Track? {

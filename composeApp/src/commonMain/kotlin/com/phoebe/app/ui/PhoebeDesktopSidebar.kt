@@ -265,7 +265,9 @@ internal fun Sidebar(
                 onRefreshLibrary = onRefreshLibrary,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
+                    // No bottom inset: the dock bottom must line up with the transport bar,
+                    // which sits flush against the bottom of the shell.
+                    .padding(start = 10.dp, top = 8.dp, end = 12.dp),
             )
         }
     }
