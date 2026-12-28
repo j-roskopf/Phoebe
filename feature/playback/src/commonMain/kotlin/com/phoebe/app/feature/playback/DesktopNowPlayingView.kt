@@ -166,6 +166,7 @@ fun DesktopNowPlayingView(
     persistEqualizerSettings: Boolean = false,
     equalizerRemoteUnavailable: Boolean = false,
     visualizerPreset: NowPlayingVisualizerPreset = NowPlayingVisualizerPreset.Default,
+    visualizerFullscreenAvailable: Boolean = isVisualizerFullscreenAvailable(visualizerPreset),
     showUltimateGuitarButton: Boolean = true,
     blurredArtworkAppearance: Boolean = true,
     tintedBackgroundGradient: Boolean = false,
@@ -213,7 +214,6 @@ fun DesktopNowPlayingView(
     var portraitCompanionExpanded by remember { mutableStateOf(false) }
     var artworkAspectFit by remember { mutableStateOf(false) }
     var visualizerFullscreen by remember { mutableStateOf(false) }
-    val visualizerFullscreenAvailable = isVisualizerFullscreenAvailable(visualizerPreset)
 
     LaunchedEffect(visualizerFullscreenAvailable) {
         if (!visualizerFullscreenAvailable) {

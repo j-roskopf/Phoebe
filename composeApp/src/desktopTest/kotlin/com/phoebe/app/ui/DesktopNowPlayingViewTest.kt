@@ -695,6 +695,7 @@ class DesktopNowPlayingViewTest {
                                 upNext = tracks.drop(1),
                                 isPlaying = true,
                                 visualizerPreset = visualizerPreset,
+                                visualizerFullscreenAvailable = true,
                                 shuffle = false,
                                 repeat = RepeatMode.Off,
                                 volume = 0.7f,
@@ -790,5 +791,54 @@ class DesktopNowPlayingViewTest {
 
             onNodeWithContentDescription("Hide companion panel").assertIsDisplayed()
             onNodeWithContentDescription("Open visualizer full screen").assertDoesNotExist()
+        }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun fullscreenButtonIsHiddenWhenVisualizerHostHasFailed() =
+        runDesktopComposeUiTest(width = 1440, height = 900) {
+            val tracks = sampleTracks()
+            ProjectMHostGate.markFailed()
+            try {
+                setContent {
+                    CompositionLocalProvider(LocalContinuousMotionEnabled provides false) {
+                        PhoebeTheme {
+                            DesktopNowPlayingView(
+                                track = tracks.first(),
+                                upNext = tracks.drop(1),
+                                isPlaying = true,
+                                visualizerPreset = NowPlayingVisualizerPreset.Pinned(
+                                    packId = "bundled",
+                                    presetId = "phoebe-pulse",
+                                    displayName = "Pulse",
+                                ),
+                                shuffle = false,
+                                repeat = RepeatMode.Off,
+                                volume = 0.7f,
+                                positionMs = 15_000L,
+                                bufferedPositionMs = 120_000L,
+                                currentIndex = 0,
+                                onToggle = {},
+                                onPrevious = {},
+                                onNext = {},
+                                onShuffle = {},
+                                onRepeat = {},
+                                onVolume = {},
+                                onSeek = {},
+                                onPlayQueue = {},
+                                onMoveUpNext = { _, _ -> },
+                                onRemoveUpNext = {},
+                                onBack = {},
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+
+                onNodeWithContentDescription("Hide companion panel").assertIsDisplayed()
+                onNodeWithContentDescription("Open visualizer full screen").assertDoesNotExist()
+            } finally {
+                ProjectMHostGate.reset()
+            }
         }
 }

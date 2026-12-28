@@ -101,7 +101,7 @@ private fun rememberResolvedVisualizerPayload(
 }
 
 internal fun isVisualizerFullscreenAvailable(preset: NowPlayingVisualizerPreset): Boolean =
-    preset.isVisualizer && ProjectMRenderer.isNativeAvailable()
+    preset.isVisualizer && ProjectMRenderer.isNativeAvailable() && ProjectMHostGate.healthy
 
 @Composable
 fun NowPlayingVisualizerSurface(
