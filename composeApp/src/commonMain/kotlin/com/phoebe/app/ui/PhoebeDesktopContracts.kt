@@ -54,6 +54,7 @@ import com.phoebe.app.domain.RadioNowPlayingMetadata
 import com.phoebe.app.domain.RadioStation
 import com.phoebe.app.domain.RadioStationSearchQuery
 import com.phoebe.app.domain.ShellPlaybackState
+import com.phoebe.app.domain.StreamingQuality
 import com.phoebe.app.domain.Track
 import com.phoebe.app.domain.UpNextDividerMarker
 import com.phoebe.app.domain.defaultCollectionEntries
@@ -82,6 +83,7 @@ internal data class PlaybackUiState(
     val playerTransport: PlayerTransportState = PlayerTransportState(),
     val player: PlayerState = PlayerState(),
     val track: Track?,
+    val previousTrack: Track? = null,
     val radioNowPlaying: RadioNowPlayingMetadata? = null,
     val upNext: List<Track>,
     val upNextDivider: UpNextDividerMarker? = null,
@@ -96,16 +98,20 @@ internal data class PlaybackUiState(
     val equalizerRemoteUnavailable: Boolean = false,
     val visualizerPreset: NowPlayingVisualizerPreset = NowPlayingVisualizerPreset.Default,
     val showUltimateGuitarButton: Boolean = true,
+    val effectiveStreamingQuality: StreamingQuality = StreamingQuality.Original,
 )
 
 internal data class PlaybackActions(
     val onToggle: () -> Unit,
     val onPrevious: () -> Unit,
     val onNext: () -> Unit,
+    val onSkipQueueBy: (Int) -> Unit = {},
     val onShuffle: () -> Unit,
     val onRepeat: () -> Unit,
     val onVolume: (Float) -> Unit,
     val onSeek: (Long) -> Unit,
+    val onOpenNowPlaying: () -> Unit = {},
+    val onCloseNowPlaying: (() -> Unit)? = null,
     val onCast: () -> Unit = {},
     val onLyrics: () -> Unit = {},
     val onUltimateGuitar: (Track) -> Unit = {},

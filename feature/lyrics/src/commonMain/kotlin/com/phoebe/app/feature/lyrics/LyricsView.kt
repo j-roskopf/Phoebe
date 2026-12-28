@@ -111,6 +111,7 @@ fun LyricsView(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onRetry: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val loadedDocument = (state as? LyricsLoadState.Loaded)?.document
     var annotationSheet by remember(loadedDocument?.trackFingerprint, loadedDocument?.annotations) {
@@ -123,25 +124,48 @@ fun LyricsView(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(PhoebeUi.shellTop),
+            .then(if (embedded) Modifier else Modifier.background(PhoebeUi.shellTop)),
     ) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(
-                    start = 24.dp,
-                    top = mobileContentTopPadding(22.dp),
-                    end = 24.dp,
-                    bottom = 22.dp,
+                .then(
+                    if (embedded) {
+                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    } else {
+                        Modifier.padding(
+                            start = 24.dp,
+                            top = mobileContentTopPadding(22.dp),
+                            end = 24.dp,
+                            bottom = 22.dp,
+                        )
+                    },
                 ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (embedded) 10.dp else 18.dp),
         ) {
-            LyricsHeader(
-                track = track,
-                source = loadedDocument?.source,
-                hasGeniusAnnotations = loadedDocument?.annotations?.hasAnnotations == true,
-                onBack = onBack,
-            )
+            if (!embedded) {
+                LyricsHeader(
+                    track = track,
+                    source = loadedDocument?.source,
+                    hasGeniusAnnotations = loadedDocument?.annotations?.hasAnnotations == true,
+                    onBack = onBack,
+                )
+            } else {
+                val sourceSummary = listOfNotNull(
+                    loadedDocument?.source?.label(),
+                    if (loadedDocument?.annotations?.hasAnnotations == true) "Genius annotations" else null,
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                if (sourceSummary.isNotBlank()) {
+                    Text(
+                        text = sourceSummary,
+                        color = PhoebeUi.mutedText,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+            }
             when {
                 track == null -> LyricsEmptyState("Start a song to see lyrics here.")
                 state is LyricsLoadState.Loading -> LyricsLoadingState()
@@ -150,6 +174,7 @@ fun LyricsView(
                     positionMs = if (track.id == currentTrackId) positionMs else 0L,
                     syncEnabled = track.id == currentTrackId,
                     onShowMobileAnnotations = ::showAnnotationSheet,
+                    embedded = embedded,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 state is LyricsLoadState.NotFound -> LyricsRetryState("No lyrics found for this song yet.", onRetry)
@@ -213,6 +238,7 @@ private fun LyricsDocumentView(
     positionMs: Long,
     syncEnabled: Boolean,
     onShowMobileAnnotations: (AnnotationSheetContent) -> Unit,
+    embedded: Boolean,
     modifier: Modifier,
 ) {
     if (document.instrumental) {
@@ -280,6 +306,7 @@ private fun LyricsDocumentView(
                     onSelectLine = { selectedLineIndex = it },
                     listState = listState,
                     userScrollConnection = userScrollConnection,
+                    embedded = embedded,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 if (selectedAnnotations.isNotEmpty()) {
@@ -317,6 +344,7 @@ private fun LyricsDocumentView(
                 },
                 listState = listState,
                 userScrollConnection = userScrollConnection,
+                embedded = embedded,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -334,16 +362,28 @@ private fun LyricsLinesList(
     onSelectLine: (Int?) -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     userScrollConnection: NestedScrollConnection,
+    embedded: Boolean,
     modifier: Modifier,
 ) {
     LazyColumn(
         state = listState,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(PhoebeUi.panel)
-            .border(BorderStroke(1.dp, PhoebeUi.border), RoundedCornerShape(14.dp))
+            .then(
+                if (embedded) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PhoebeUi.panel)
+                        .border(BorderStroke(1.dp, PhoebeUi.border), RoundedCornerShape(14.dp))
+                },
+            )
             .nestedScroll(userScrollConnection),
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp),
+        contentPadding = if (embedded) {
+            PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+        } else {
+            PaddingValues(horizontal = 22.dp, vertical = 28.dp)
+        },
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         itemsIndexed(

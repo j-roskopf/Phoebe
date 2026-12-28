@@ -760,46 +760,6 @@ private fun PhoebeRootStateHolder(
             else -> Unit
         }
     }
-    var lyricsRefreshNonce by remember { mutableStateOf(0) }
-    var lyricsRefreshTrackId by remember { mutableStateOf<String?>(null) }
-    val lyricsTrack = when (val currentScreen = screen) {
-        is AppScreen.Lyrics -> currentScreen.track ?: currentTrack
-        AppScreen.Home -> if (browseSection == BrowseSection.Lyrics) currentTrack else null
-        else -> null
-    }
-    val lyricsState by produceState<LyricsLoadState>(
-        initialValue = if (lyricsTrack == null) LyricsLoadState.Idle else LyricsLoadState.Loading,
-        lyricsTrack?.id,
-        lyricsRefreshNonce,
-        appSettings.events.backendTarget,
-        appSettings.events.localBackendUrl,
-    ) {
-        val target = lyricsTrack
-        if (target == null) {
-            value = LyricsLoadState.Idle
-        } else {
-            val forceRefresh = lyricsRefreshNonce > 0 && lyricsRefreshTrackId == target.id
-            value = LyricsLoadState.Loading
-            value = state.loadLyrics(
-                target,
-                forceRefresh = forceRefresh,
-                includeRemoteAnnotations = false,
-            )
-            if (value is LyricsLoadState.Loaded) {
-                value = state.loadLyrics(
-                    target,
-                    forceRefresh = false,
-                    includeRemoteAnnotations = true,
-                    forceRemoteAnnotationsRefresh = forceRefresh,
-                )
-            }
-        }
-    }
-    val retryLyrics = {
-        lyricsRefreshTrackId = lyricsTrack?.id
-        lyricsRefreshNonce++
-        Unit
-    }
     val catalogHasContent = catalog.artists.isNotEmpty() ||
         catalog.albums.isNotEmpty() ||
         catalog.playlists.isNotEmpty()
@@ -1490,6 +1450,49 @@ private fun PhoebeRootStateHolder(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compact = maxWidth < CompactShellBreakpoint
             val wideDesktop = maxWidth >= WideDesktopBreakpoint
+            var lyricsRefreshNonce by remember { mutableStateOf(0) }
+            var lyricsRefreshTrackId by remember { mutableStateOf<String?>(null) }
+            val lyricsTrack = when (val currentScreen = screen) {
+                is AppScreen.Lyrics -> currentScreen.track ?: currentTrack
+                // Only the desktop Now Playing overlay consumes lyrics state from the Player
+                // route; the mobile player opens the Lyrics route instead.
+                AppScreen.Player -> if (compact) null else currentTrack
+                AppScreen.Home -> if (browseSection == BrowseSection.Lyrics) currentTrack else null
+                else -> null
+            }
+            val lyricsState by produceState<LyricsLoadState>(
+                initialValue = if (lyricsTrack == null) LyricsLoadState.Idle else LyricsLoadState.Loading,
+                lyricsTrack?.id,
+                lyricsRefreshNonce,
+                appSettings.events.backendTarget,
+                appSettings.events.localBackendUrl,
+            ) {
+                val target = lyricsTrack
+                if (target == null) {
+                    value = LyricsLoadState.Idle
+                } else {
+                    val forceRefresh = lyricsRefreshNonce > 0 && lyricsRefreshTrackId == target.id
+                    value = LyricsLoadState.Loading
+                    value = state.loadLyrics(
+                        target,
+                        forceRefresh = forceRefresh,
+                        includeRemoteAnnotations = false,
+                    )
+                    if (value is LyricsLoadState.Loaded) {
+                        value = state.loadLyrics(
+                            target,
+                            forceRefresh = false,
+                            includeRemoteAnnotations = true,
+                            forceRemoteAnnotationsRefresh = forceRefresh,
+                        )
+                    }
+                }
+            }
+            val retryLyrics = {
+                lyricsRefreshTrackId = lyricsTrack?.id
+                lyricsRefreshNonce++
+                Unit
+            }
             CompositionLocalProvider(LocalPlaylistDragEnabled provides !compact) {
             val mergesTitleBar = LocalDesktopMergesTitleBar.current
             val shellTintStrength = if (isDesktopPlatform()) 0.72f else 1f
@@ -2434,6 +2437,7 @@ private fun PhoebeRootStateHolder(
                         playerTransport = playerTransport,
                         player = player,
                         track = currentTrack,
+                        previousTrack = playerQueue.queue.getOrNull(currentIndex - 1),
                         radioNowPlaying = radioNowPlaying,
                         upNext = upNext,
                         upNextDivider = playerQueue.upNextDivider,
@@ -2448,15 +2452,21 @@ private fun PhoebeRootStateHolder(
                         equalizerRemoteUnavailable = equalizerRemoteUnavailable,
                         visualizerPreset = appSettings.nowPlayingVisualizerPreset,
                         showUltimateGuitarButton = appSettings.showUltimateGuitarButton,
+                        effectiveStreamingQuality = appSettings.streamingPolicy.effectiveQuality(
+                            currentNetworkMeteringStatus().let { it.isMetered || it.isCellular },
+                        ),
                     ),
                     playbackActions = PlaybackActions(
                         onToggle = state::togglePlayPause,
                         onPrevious = state::previous,
                         onNext = state::next,
+                        onSkipQueueBy = state::skipQueueBy,
                         onShuffle = state::toggleShuffle,
                         onRepeat = state::cycleRepeat,
                         onVolume = state::setVolume,
                         onSeek = state::seekTo,
+                        onOpenNowPlaying = { openMobilePlayer() },
+                        onCloseNowPlaying = collapseMobilePlayer,
                         onCast = state::showCastPicker,
                         onEqualizerEnabled = state::setEqualizerEnabled,
                         onEqualizerBandCount = state::setEqualizerBandCount,
@@ -2465,14 +2475,8 @@ private fun PhoebeRootStateHolder(
                         onPersistEqualizerSettings = state::setPersistEqualizerSettings,
                         onVisualizerPreset = { preset ->
                             state.setNowPlayingVisualizerPreset(preset)
-                            if (preset.isVisualizer) {
-                                if (navigator.currentRoute != PhoebeRoute.Player) {
-                                    navigator.openPlayer()
-                                }
-                            } else {
-                                if (navigator.currentRoute == PhoebeRoute.Player) {
-                                    navigator.pop()
-                                }
+                            if (preset.isVisualizer && navigator.currentRoute != PhoebeRoute.Player) {
+                                navigator.openPlayer()
                             }
                         },
                         onListenBrainzFeedback = state::submitListenBrainzFeedback,
