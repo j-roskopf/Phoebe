@@ -23,6 +23,7 @@ import com.phoebe.app.feature.playback.DesktopNowPlayingPanelState
 import com.phoebe.app.feature.playback.DesktopNowPlayingQueuePanelTag
 import com.phoebe.app.feature.playback.DesktopNowPlayingView
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class DesktopNowPlayingPanelStateTest {
@@ -134,5 +135,66 @@ class DesktopNowPlayingPanelStateTest {
         assertFalse(panelState.queueVisible)
         onNodeWithTag(DesktopNowPlayingQueuePanelTag).assertDoesNotExist()
         assertFalse(panelState.lyricsVisible)
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun radioFallbackDoesNotOverwriteRememberedCompanionTab() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val regularTrack = track("plex:one", "First")
+        val radioTrack = track("radio:station", "Radio")
+        val remembered = DesktopNowPlayingPanelState(
+            companionTab = DesktopNowPlayingCompanionTab.Lyrics,
+            companionRailVisible = true,
+        )
+        var currentTrack by mutableStateOf(radioTrack)
+        var panelState by mutableStateOf(remembered)
+        var changeCount = 0
+
+        setContent {
+            CompositionLocalProvider(LocalContinuousMotionEnabled provides false) {
+                PhoebeTheme {
+                    DesktopNowPlayingView(
+                        track = currentTrack,
+                        upNext = listOf(regularTrack),
+                        isPlaying = true,
+                        shuffle = false,
+                        repeat = RepeatMode.Off,
+                        volume = 0.7f,
+                        currentIndex = 0,
+                        onToggle = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onShuffle = {},
+                        onRepeat = {},
+                        onVolume = {},
+                        onSeek = {},
+                        onPlayQueue = {},
+                        onMoveUpNext = { _, _ -> },
+                        onRemoveUpNext = {},
+                        onBack = {},
+                        panelState = panelState,
+                        onPanelStateChange = {
+                            changeCount++
+                            panelState = it
+                        },
+                        lyricsContent = { mod -> Box(mod) { Text("Embedded lyrics") } },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // Radio cannot show lyrics, so it falls back to Up Next without changing the saved tab.
+        onNodeWithTag(DesktopNowPlayingQueuePanelTag).assertIsDisplayed()
+        onNodeWithTag(DesktopNowPlayingLyricsPanelTag).assertDoesNotExist()
+        assertEquals(0, changeCount)
+        assertEquals(DesktopNowPlayingCompanionTab.Lyrics, panelState.companionTab)
+
+        // Regular playback restores the remembered Lyrics tab.
+        currentTrack = regularTrack
+        waitForIdle()
+        onNodeWithTag(DesktopNowPlayingLyricsPanelTag).assertIsDisplayed()
+        onNodeWithTag(DesktopNowPlayingQueuePanelTag).assertDoesNotExist()
+        assertEquals(0, changeCount)
     }
 }

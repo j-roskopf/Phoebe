@@ -228,12 +228,12 @@ fun DesktopNowPlayingView(
         onPanelStateChange(next)
     }
 
-    LaunchedEffect(isRadio) {
-        // Radio has no lyrics rail; fall back to Up Next without overwriting the
-        // user's persisted preference for regular tracks.
-        if (isRadio && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
-            companionTab = DesktopNowPlayingCompanionTab.UpNext
-        }
+    // Radio has no lyrics rail; render Up Next without replacing the remembered tab so the
+    // user's Lyrics selection comes back when regular playback resumes.
+    val activeCompanionTab = if (isRadio) {
+        DesktopNowPlayingCompanionTab.UpNext
+    } else {
+        companionTab
     }
 
     PlatformBackHandler(
@@ -343,7 +343,7 @@ fun DesktopNowPlayingView(
                     updatePanelState { it.copy(lyricsVisible = !it.lyricsVisible) }
                 }
                 DesktopNowPlayingLayoutMode.TabletPortrait -> {
-                    if (portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
+                    if (portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics) {
                         portraitCompanionExpanded = false
                     } else {
                         updatePanelState { it.copy(companionTab = DesktopNowPlayingCompanionTab.Lyrics) }
@@ -353,7 +353,7 @@ fun DesktopNowPlayingView(
                 DesktopNowPlayingLayoutMode.TabletLandscape,
                 DesktopNowPlayingLayoutMode.Desktop,
                 -> {
-                    if (companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.Lyrics) {
+                    if (companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics) {
                         updatePanelState { it.copy(companionRailVisible = false) }
                     } else {
                         updatePanelState {
@@ -373,7 +373,7 @@ fun DesktopNowPlayingView(
                     updatePanelState { it.copy(queueVisible = !it.queueVisible) }
                 }
                 DesktopNowPlayingLayoutMode.TabletPortrait -> {
-                    if (portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.UpNext) {
+                    if (portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext) {
                         portraitCompanionExpanded = false
                     } else {
                         updatePanelState { it.copy(companionTab = DesktopNowPlayingCompanionTab.UpNext) }
@@ -383,7 +383,7 @@ fun DesktopNowPlayingView(
                 DesktopNowPlayingLayoutMode.TabletLandscape,
                 DesktopNowPlayingLayoutMode.Desktop,
                 -> {
-                    if (companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.UpNext) {
+                    if (companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext) {
                         updatePanelState { it.copy(companionRailVisible = false) }
                     } else {
                         updatePanelState {
@@ -401,14 +401,14 @@ fun DesktopNowPlayingView(
             !hasEmbeddedLyrics -> false
             spec.mode == DesktopNowPlayingLayoutMode.WidescreenDesktop -> widescreenLyricsVisible
             spec.mode == DesktopNowPlayingLayoutMode.TabletPortrait ->
-                portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.Lyrics
-            else -> companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.Lyrics
+                portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics
+            else -> companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.Lyrics
         }
         val upNextActive = when (spec.mode) {
             DesktopNowPlayingLayoutMode.WidescreenDesktop -> widescreenQueueVisible
             DesktopNowPlayingLayoutMode.TabletPortrait ->
-                portraitCompanionExpanded && companionTab == DesktopNowPlayingCompanionTab.UpNext
-            else -> companionRailVisible && companionTab == DesktopNowPlayingCompanionTab.UpNext
+                portraitCompanionExpanded && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext
+            else -> companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext
         }
 
         if (track == null) {
@@ -467,7 +467,7 @@ fun DesktopNowPlayingView(
                         upNextActive = upNextActive,
                         artworkAspectFit = artworkAspectFit,
                         companionExpanded = portraitCompanionExpanded,
-                        companionTab = companionTab,
+                        companionTab = activeCompanionTab,
                         spec = spec,
                         queueListState = queueListState,
                         onCollapse = onBack,
@@ -538,7 +538,7 @@ fun DesktopNowPlayingView(
                         widescreenQueueVisible = widescreenQueueVisible,
                         companionRailVisible = companionRailVisible,
                         artworkAspectFit = artworkAspectFit,
-                        companionTab = companionTab,
+                        companionTab = activeCompanionTab,
                         spec = spec,
                         queueListState = queueListState,
                         onCollapse = onBack,

@@ -56,7 +56,7 @@ private const val HomeScreenLayoutModeFile = "home_screen_layout_mode"
 private const val DesktopNowPlayingPanelFile = "desktop_now_playing_panels"
 
 /**
- * Four small file reads should take milliseconds. If they have not landed by now the storage
+ * Five small file reads should take milliseconds. If they have not landed by now the storage
  * dispatcher is wedged, and rendering with defaults beats showing nothing indefinitely.
  */
 private const val AppearanceLoadTimeoutMs = 5_000L
@@ -90,6 +90,7 @@ private class StoredAppearance(
     val designId: String,
     val tintId: String,
     val homeScreenLayoutMode: HomeScreenLayoutMode,
+    val desktopNowPlayingPanelState: DesktopNowPlayingPanelState,
 )
 
 private suspend fun readStoredAppearance(storage: PlatformStorage): StoredAppearance {
@@ -107,28 +108,11 @@ private suspend fun readStoredAppearance(storage: PlatformStorage): StoredAppear
         homeScreenLayoutMode = HomeScreenLayoutMode.fromStorage(
             storage.readText(HomeScreenLayoutModeFile)?.trim(),
         ),
+        desktopNowPlayingPanelState = decodeDesktopNowPlayingPanelState(
+            storage.readText(DesktopNowPlayingPanelFile),
+        ),
     )
 }
-
-private suspend fun loadStoredDesktopNowPlayingPanelState(
-    scope: CoroutineScope,
-    storage: PlatformStorage,
-    timeoutMs: Long,
-): DesktopNowPlayingPanelState? {
-    val pending = scope.async {
-        runCatching { readStoredDesktopNowPlayingPanelState(storage) }
-            .onFailure { error ->
-                PhoebeLog.d("App") { "Now Playing panel preferences failed to load: ${error.logDetail()}" }
-            }
-            .getOrNull()
-    }
-    return withTimeoutOrNull(timeoutMs) { pending.await() }
-}
-
-private suspend fun readStoredDesktopNowPlayingPanelState(
-    storage: PlatformStorage,
-): DesktopNowPlayingPanelState =
-    decodeDesktopNowPlayingPanelState(storage.readText(DesktopNowPlayingPanelFile))
 
 /**
  * Keep the whole selection in one forward-tolerant record so a write is atomic:
@@ -312,11 +296,8 @@ fun App(
         appearanceDesignId = stored?.designId ?: PhoebeDesignSystem.Default.id
         appearanceTintId = stored?.tintId
             ?: PhoebeTintOption.defaultForDesign(PhoebeDesignSystem.Default).id
-        desktopNowPlayingPanelState = loadStoredDesktopNowPlayingPanelState(
-            scope = stateScope,
-            storage = readyDependencies.platformStorage,
-            timeoutMs = AppearanceLoadTimeoutMs,
-        ) ?: DesktopNowPlayingPanelState()
+        desktopNowPlayingPanelState = stored?.desktopNowPlayingPanelState
+            ?: DesktopNowPlayingPanelState()
         homeScreenLayoutMode = stored?.homeScreenLayoutMode ?: HomeScreenLayoutMode.Default
     }
 
