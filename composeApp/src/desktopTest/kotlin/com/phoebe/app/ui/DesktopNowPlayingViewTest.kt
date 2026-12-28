@@ -29,6 +29,7 @@ import com.phoebe.app.domain.LyricsDocument
 import com.phoebe.app.domain.LyricsLine
 import com.phoebe.app.domain.LyricsLoadState
 import com.phoebe.app.domain.LyricsSource
+import com.phoebe.app.domain.NowPlayingVisualizerPreset
 import com.phoebe.app.domain.RepeatMode
 import com.phoebe.app.domain.Track
 import com.phoebe.app.feature.lyrics.LyricsRoute
@@ -37,7 +38,9 @@ import com.phoebe.app.feature.playback.DesktopNowPlayingArtworkTag
 import com.phoebe.app.feature.playback.DesktopNowPlayingLyricsPanelTag
 import com.phoebe.app.feature.playback.DesktopNowPlayingQueuePanelTag
 import com.phoebe.app.feature.playback.DesktopNowPlayingView
+import com.phoebe.app.feature.playback.DesktopNowPlayingVisualizerFullscreenTag
 import com.phoebe.app.feature.playback.DesktopTransport
+import com.phoebe.app.feature.playback.ProjectMHostGate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -668,4 +671,124 @@ class DesktopNowPlayingViewTest {
         waitForIdle()
         onNodeWithContentDescription("Volume").assertDoesNotExist()
     }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun fullscreenButtonBesideCinemaPanelEntersVisualizerFullscreenAndRestoresUi() =
+        runDesktopComposeUiTest(width = 1440, height = 900) {
+            val tracks = sampleTracks()
+            val visualizerPreset = NowPlayingVisualizerPreset.Pinned(
+                packId = "bundled",
+                presetId = "phoebe-pulse",
+                displayName = "Pulse",
+            )
+
+            // The offscreen test scene has no Swing interop container for the native GL host;
+            // the visualizer still falls back to artwork while exercising the full-screen chrome.
+            ProjectMHostGate.markFailed()
+            try {
+                setContent {
+                    CompositionLocalProvider(LocalContinuousMotionEnabled provides false) {
+                        PhoebeTheme {
+                            DesktopNowPlayingView(
+                                track = tracks.first(),
+                                upNext = tracks.drop(1),
+                                isPlaying = true,
+                                visualizerPreset = visualizerPreset,
+                                shuffle = false,
+                                repeat = RepeatMode.Off,
+                                volume = 0.7f,
+                                positionMs = 15_000L,
+                                bufferedPositionMs = 120_000L,
+                                currentIndex = 0,
+                                onToggle = {},
+                                onPrevious = {},
+                                onNext = {},
+                                onShuffle = {},
+                                onRepeat = {},
+                                onVolume = {},
+                                onSeek = {},
+                                onPlayQueue = {},
+                                onMoveUpNext = { _, _ -> },
+                                onRemoveUpNext = {},
+                                onBack = {},
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+
+                val panelBounds = onNodeWithContentDescription("Hide companion panel").getBoundsInRoot()
+                val fullscreenButton = onNodeWithContentDescription("Open visualizer full screen")
+                    .assertIsDisplayed()
+                val fullscreenBounds = fullscreenButton.getBoundsInRoot()
+                assertTrue(
+                    fullscreenBounds.left >= panelBounds.right,
+                    "Expected full screen button to the right of Cinema/Panel " +
+                        "(${fullscreenBounds.left} vs ${panelBounds.right})",
+                )
+                onNodeWithText("Full Screen").assertIsDisplayed()
+
+                fullscreenButton.performClick()
+                waitForIdle()
+
+                onNodeWithTag(DesktopNowPlayingVisualizerFullscreenTag).assertIsDisplayed()
+                onNodeWithContentDescription("Close full screen visualizer").assertIsDisplayed()
+                onNodeWithContentDescription("Collapse player").assertDoesNotExist()
+                onNodeWithContentDescription("Pause").assertDoesNotExist()
+                onNodeWithText(tracks.first().title).assertDoesNotExist()
+                onNodeWithTag(DesktopNowPlayingQueuePanelTag).assertDoesNotExist()
+
+                onNodeWithContentDescription("Close full screen visualizer").performClick()
+                waitForIdle()
+
+                onNodeWithTag(DesktopNowPlayingVisualizerFullscreenTag).assertDoesNotExist()
+                onNodeWithContentDescription("Collapse player").assertIsDisplayed()
+                onNodeWithContentDescription("Pause").assertIsDisplayed()
+                onNodeWithContentDescription("Hide companion panel").assertIsDisplayed()
+            } finally {
+                ProjectMHostGate.reset()
+            }
+        }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun fullscreenButtonIsHiddenForArtworkPreset() =
+        runDesktopComposeUiTest(width = 1440, height = 900) {
+            val tracks = sampleTracks()
+
+            setContent {
+                CompositionLocalProvider(LocalContinuousMotionEnabled provides false) {
+                    PhoebeTheme {
+                        DesktopNowPlayingView(
+                            track = tracks.first(),
+                            upNext = tracks.drop(1),
+                            isPlaying = true,
+                            visualizerPreset = NowPlayingVisualizerPreset.Artwork,
+                            shuffle = false,
+                            repeat = RepeatMode.Off,
+                            volume = 0.7f,
+                            positionMs = 15_000L,
+                            bufferedPositionMs = 120_000L,
+                            currentIndex = 0,
+                            onToggle = {},
+                            onPrevious = {},
+                            onNext = {},
+                            onShuffle = {},
+                            onRepeat = {},
+                            onVolume = {},
+                            onSeek = {},
+                            onPlayQueue = {},
+                            onMoveUpNext = { _, _ -> },
+                            onRemoveUpNext = {},
+                            onBack = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            onNodeWithContentDescription("Hide companion panel").assertIsDisplayed()
+            onNodeWithContentDescription("Open visualizer full screen").assertDoesNotExist()
+        }
 }

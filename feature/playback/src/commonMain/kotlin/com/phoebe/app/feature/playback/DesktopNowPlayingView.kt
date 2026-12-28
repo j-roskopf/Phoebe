@@ -140,6 +140,7 @@ const val DesktopNowPlayingRootTag = "desktop-now-playing-root"
 const val DesktopNowPlayingArtworkTag = "desktop-now-playing-artwork"
 const val DesktopNowPlayingQueuePanelTag = "desktop-now-playing-queue-panel"
 const val DesktopNowPlayingLyricsPanelTag = "desktop-now-playing-lyrics-panel"
+const val DesktopNowPlayingVisualizerFullscreenTag = "desktop-now-playing-visualizer-fullscreen"
 
 @Composable
 fun DesktopNowPlayingView(
@@ -211,6 +212,14 @@ fun DesktopNowPlayingView(
     var widescreenQueueVisible by remember { mutableStateOf(panelState.queueVisible) }
     var portraitCompanionExpanded by remember { mutableStateOf(false) }
     var artworkAspectFit by remember { mutableStateOf(false) }
+    var visualizerFullscreen by remember { mutableStateOf(false) }
+    val visualizerFullscreenAvailable = isVisualizerFullscreenAvailable(visualizerPreset)
+
+    LaunchedEffect(visualizerFullscreenAvailable) {
+        if (!visualizerFullscreenAvailable) {
+            visualizerFullscreen = false
+        }
+    }
 
     fun updatePanelState(transform: (DesktopNowPlayingPanelState) -> DesktopNowPlayingPanelState) {
         val current = DesktopNowPlayingPanelState(
@@ -239,7 +248,9 @@ fun DesktopNowPlayingView(
     PlatformBackHandler(
         enabled = true,
         onBack = {
-            if (portraitCompanionExpanded) {
+            if (visualizerFullscreen && visualizerFullscreenAvailable) {
+                visualizerFullscreen = false
+            } else if (portraitCompanionExpanded) {
                 portraitCompanionExpanded = false
             } else {
                 onBack()
@@ -289,7 +300,9 @@ fun DesktopNowPlayingView(
             )
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    if (portraitCompanionExpanded) {
+                    if (visualizerFullscreen && visualizerFullscreenAvailable) {
+                        visualizerFullscreen = false
+                    } else if (portraitCompanionExpanded) {
                         portraitCompanionExpanded = false
                     } else {
                         onBack()
@@ -411,7 +424,21 @@ fun DesktopNowPlayingView(
             else -> companionRailVisible && activeCompanionTab == DesktopNowPlayingCompanionTab.UpNext
         }
 
-        if (track == null) {
+        val showingVisualizerFullscreen = visualizerFullscreen &&
+            visualizerFullscreenAvailable &&
+            track != null
+        if (showingVisualizerFullscreen) {
+            NowPlayingVisualizerFullscreen(
+                preset = visualizerPreset,
+                track = track,
+                isPlaying = isPlaying,
+                positionMs = readPositionMs(),
+                onDismissRequest = { visualizerFullscreen = false },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(DesktopNowPlayingVisualizerFullscreenTag),
+            )
+        } else if (track == null) {
             Box(Modifier.fillMaxSize()) {
                 DesktopNowPlayingEmptyStage(
                     onBack = onBack,
@@ -541,6 +568,8 @@ fun DesktopNowPlayingView(
                         companionTab = activeCompanionTab,
                         spec = spec,
                         queueListState = queueListState,
+                        showVisualizerFullscreen = visualizerFullscreenAvailable,
+                        onOpenVisualizerFullscreen = { visualizerFullscreen = true },
                         onCollapse = onBack,
                         onToggleArtworkFit = { artworkAspectFit = !artworkAspectFit },
                         onToggleLiked = { likeActions.onToggleLiked(track) },
@@ -694,6 +723,8 @@ private fun FloatingTopChromeBar(
     onToggleWidescreenLyrics: () -> Unit,
     onToggleWidescreenQueue: () -> Unit,
     onToggleCompanionRail: () -> Unit,
+    showVisualizerFullscreen: Boolean = false,
+    onOpenVisualizerFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -755,6 +786,15 @@ private fun FloatingTopChromeBar(
                         active = companionRailVisible,
                         description = if (companionRailVisible) "Hide companion panel" else "Show companion panel",
                         onClick = onToggleCompanionRail,
+                    )
+                }
+                if (showVisualizerFullscreen) {
+                    FloatingArtworkTogglePill(
+                        icon = PhoebeIcon.Fullscreen,
+                        label = "Full Screen",
+                        active = false,
+                        description = "Open visualizer full screen",
+                        onClick = onOpenVisualizerFullscreen,
                     )
                 }
             }
@@ -1199,6 +1239,7 @@ private fun FullBleedCinemaHeroStage(
                     isPlaying = isPlaying,
                     positionMs = positionMsProvider(),
                     modifier = Modifier.fillMaxSize(),
+                    showFullscreenButton = spec.mode == DesktopNowPlayingLayoutMode.TabletPortrait,
                     fullscreenButtonAlpha = 1f,
                     suspendRendering = false,
                 )
@@ -1683,6 +1724,8 @@ private fun LandscapeCinemaExperience(
     companionTab: DesktopNowPlayingCompanionTab,
     spec: DesktopNowPlayingLayoutSpec,
     queueListState: LazyListState,
+    showVisualizerFullscreen: Boolean,
+    onOpenVisualizerFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onToggleArtworkFit: () -> Unit,
     onToggleLiked: () -> Unit,
@@ -1792,6 +1835,8 @@ private fun LandscapeCinemaExperience(
                     onToggleWidescreenLyrics = onToggleWidescreenLyrics,
                     onToggleWidescreenQueue = onToggleWidescreenQueue,
                     onToggleCompanionRail = onToggleCompanionRail,
+                    showVisualizerFullscreen = showVisualizerFullscreen,
+                    onOpenVisualizerFullscreen = onOpenVisualizerFullscreen,
                 )
             },
             modifier = Modifier
