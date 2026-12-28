@@ -20,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -208,7 +209,7 @@ class PlexConnectionResolverTest {
             updatedAtMs = currentTimeMs(),
         )
         val identityBody = """{"MediaContainer":{"machineIdentifier":"${server.id}"}}"""
-        val attempted = mutableListOf<String>()
+        val attempted = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attempted += request.url.host
             if (request.url.host.startsWith("45-79-202-250")) {
@@ -420,7 +421,7 @@ class PlexConnectionResolverTest {
         val lan = "http://192.168.1.9:32400"
         val relay = "https://45-79-202-250.abc.plex.direct:8443"
         val server = sampleServer(lan = lan, relayUris = listOf(relay))
-        val attemptedHosts = mutableListOf<String>()
+        val attemptedHosts = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attemptedHosts += request.url.host
             respond(
@@ -449,7 +450,7 @@ class PlexConnectionResolverTest {
         val lan = "http://192.168.1.9:32400"
         val relay = "https://45-79-202-250.abc.plex.direct:8443"
         val server = sampleServer(lan = lan, relayUris = listOf(relay))
-        val attemptedPaths = mutableListOf<String>()
+        val attemptedPaths = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attemptedPaths += request.url.encodedPath
             if (request.url.encodedPath.contains("/history/")) {
@@ -540,7 +541,7 @@ class PlexConnectionResolverTest {
         driver = d
         val relay = "https://45-79-202-250.abc.plex.direct:8443"
         val server = sampleServer(relayUris = listOf(relay))
-        val attempted = mutableListOf<String>()
+        val attempted = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attempted += request.url.host
             respond(
@@ -610,7 +611,7 @@ class PlexConnectionResolverTest {
         val lan = "http://192.168.1.9:32400"
         val relay = "https://45-79-202-250.abc.plex.direct:8443"
         val server = sampleServer(lan = lan, relayUris = listOf(relay))
-        val attemptedPaths = mutableListOf<String>()
+        val attemptedPaths = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attemptedPaths += request.url.encodedPath
             respond(
@@ -765,7 +766,7 @@ class PlexConnectionResolverTest {
         val relay = "https://45-79-202-250.abc.plex.direct:8443"
         val server = sampleServer(lan = lan, relayUris = listOf(relay))
         val identityBody = """{"MediaContainer":{"machineIdentifier":"${server.id}"}}"""
-        val attempted = mutableListOf<String>()
+        val attempted = CopyOnWriteArrayList<String>()
         val engine = MockEngine { request ->
             attempted += request.url.host
             delay(200)
@@ -914,7 +915,7 @@ class PlexConnectionResolverTest {
             )
         }
         val resolver = resolver(db, engine)
-        val seen = mutableListOf<String?>()
+        val seen = CopyOnWriteArrayList<String?>()
         val collector = async {
             resolver.probedOrigin.collect { seen += it }
         }
